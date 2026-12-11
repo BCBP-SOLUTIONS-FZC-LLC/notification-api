@@ -1,0 +1,128 @@
+package config
+
+import (
+	"fmt"
+	"os"
+	"strconv"
+)
+
+// Config holds all environment-variable configuration for notification-api.
+// All secrets are injected via External Secrets from OpenBao.
+type Config struct {
+	// Database
+	DBURL string
+
+	// Valkey (Redis-compatible)
+	ValkeyAddr     string
+	ValkeyPassword string
+
+	// Slack OAuth
+	SlackClientID      string
+	SlackClientSecret  string
+	SlackSigningSecret string
+	SlackStateSecret   string // shared with Teams OAuth state
+
+	// Microsoft Teams
+	TeamsBotAppID string
+
+	// OpenBao (secret manager)
+	OpenBaoAddr  string
+	OpenBaoToken string
+
+	// Email address hashing (notification-common/pkg/addr)
+	AddrHMACKey string
+
+	// Schema gate (set at build time via ldflags)
+	NotificationSchemaMinVersion string
+
+	// Observability — required by the Enterprise Platform Observability Standard.
+	// Allowed values: development | staging | production
+	// Used as the `environment` const label on all Tier 1, 2, and 3 metrics.
+	Environment string
+
+	// Downstream services
+	AuditLogBaseURL    string
+	UserProfileBaseURL string
+	AppBaseURL         string // e.g. https://app.bcbpsolutions.com
+
+	// Listener
+	Port        int
+	MetricsPort int
+}
+
+// Load reads and validates all required environment variables.
+func Load() (*Config, error) {
+	c := &Config{
+		DBURL:                        required("DB_URL"),
+		ValkeyAddr:                   required("VALKEY_ADDR"),
+		ValkeyPassword:               optional("VALKEY_PASSWORD"),
+		SlackClientID:                required("SLACK_CLIENT_ID"),
+		SlackClientSecret:            required("SLACK_CLIENT_SECRET"),
+		SlackSigningSecret:           required("SLACK_SIGNING_SECRET"),
+		SlackStateSecret:             required("SLACK_STATE_SECRET"),
+		TeamsBotAppID:                required("TEAMS_BOT_APP_ID"),
+		OpenBaoAddr:                  required("OPENBAO_ADDR"),
+		OpenBaoToken:                 required("OPENBAO_TOKEN"),
+		AddrHMACKey:                  required("ADDR_HMAC_KEY"),
+		NotificationSchemaMinVersion: required("NOTIFICATION_SCHEMA_MIN_VERSION"),
+		Environment:                  required("ENVIRONMENT"),
+		AuditLogBaseURL:              required("AUDIT_LOG_BASE_URL"),
+		UserProfileBaseURL:           required("USER_PROFILE_BASE_URL"),
+		AppBaseURL:                   optional("APP_BASE_URL"),
+	}
+
+	var err error
+	if c.Port, err = intEnv("PORT", 8080); err != nil {
+		return nil, err
+	}
+	if c.MetricsPort, err = intEnv("METRICS_PORT", 9090); err != nil {
+		return nil, err
+	}
+
+	if err := c.validate(); err != nil {
+		return nil, err
+	}
+	return c, nil
+}
+
+func (c *Config) validate() error {
+	missing := []string{}
+	check := func(name, val string) {
+		if val == "" {
+			missing = append(missing, name)
+		}
+	}
+	check("DB_URL", c.DBURL)
+	check("VALKEY_ADDR", c.ValkeyAddr)
+	check("SLACK_CLIENT_ID", c.SlackClientID)
+	check("SLACK_CLIENT_SECRET", c.SlackClientSecret)
+	check("SLACK_SIGNING_SECRET", c.SlackSigningSecret)
+	check("SLACK_STATE_SECRET", c.SlackStateSecret)
+	check("TEAMS_BOT_APP_ID", c.TeamsBotAppID)
+	check("OPENBAO_ADDR", c.OpenBaoAddr)
+	check("OPENBAO_TOKEN", c.OpenBaoToken)
+	check("ADDR_HMAC_KEY", c.AddrHMACKey)
+	check("NOTIFICATION_SCHEMA_MIN_VERSION", c.NotificationSchemaMinVersion)
+	check("ENVIRONMENT", c.Environment)
+	check("AUDIT_LOG_BASE_URL", c.AuditLogBaseURL)
+	check("USER_PROFILE_BASE_URL", c.UserProfileBaseURL)
+	if len(missing) > 0 {
+		return fmt.Errorf("missing required env vars: %v", missing)
+	}
+	return nil
+}
+
+func required(key string) string { return os.Getenv(key) }
+func optional(key string) string { return os.Getenv(key) }
+
+func intEnv(key string, def int) (int, error) {
+	v := os.Getenv(key)
+	if v == "" {
+		return def, nil
+	}
+	n, err := strconv.Atoi(v)
+	if err != nil {
+		return 0, fmt.Errorf("env %s: %w", key, err)
+	}
+	return n, nil
+}

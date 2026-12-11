@@ -1,0 +1,165 @@
+# .metricslint.yaml — CI Metric Validation
+#
+# Enforces the Enterprise Platform Observability Standard for notification-api.
+# Run by: metricslint --config .metricslint.yaml ./...
+#
+# Validations applied:
+#   1. Namespace classification    (platform / notification / notification_api)
+#   2. Naming conventions          (counter _total suffix, histogram _seconds suffix)
+#   3. Required const labels       (const-label check per tier)
+#   4. High-cardinality prohibition
+#   5. Registry compliance for shared metrics
+#   6. Label vocabulary compliance
+
+service:
+  name: api
+  domain: notification
+  environment_var: ENVIRONMENT
+
+# ─────────────────────────────────────────────────────────────────────────────
+# Tier 1 — platform_* metrics
+#
+# Decision: semantic meaning is identical across IAM, Billing, Workflow, Tender
+# Management, and Notifications. Registered by platform-gincommon/v2.
+# This service does NOT define new platform_* metrics.
+# ─────────────────────────────────────────────────────────────────────────────
+tier1:
+  prefix: platform_
+  source: platform-gincommon/v2   # only gincommon may register platform_* metrics
+  required_const_labels:
+    - domain
+    - service
+    - environment
+  approved_dimensions:
+    - method
+    - path
+    - status
+    - queue
+    - dependency
+    - operation
+    - reason
+    - event_type
+  prohibited_new_metrics: true    # new platform_* require registry ratification
+
+# ─────────────────────────────────────────────────────────────────────────────
+# Tier 2 — notification_* metrics
+#
+# Decision: shared across notification-api, notification-router, notification-
+# dispatcher, notification-jobs with identical semantics.
+# Registered by notification-common/pkg/notifmetrics via labeledReg.
+# This service does NOT define new notification_* metrics directly.
+# ─────────────────────────────────────────────────────────────────────────────
+tier2:
+  prefix: notifications_
+  source: notification-common/pkg/notifmetrics   # only notifmetrics registers tier 2
+  required_const_labels:
+    - service
+    - environment
+  approved_dimensions:
+    - channel
+    - type_code
+    - status
+    - table
+    - event_type
+    - outcome
+  prohibited_new_metrics: true    # new notification_* require domain registry approval
+
+# ─────────────────────────────────────────────────────────────────────────────
+# Tier 3 — notification_api_* metrics
+#
+# Decision: unique to notification-api; no cross-service semantic alignment
+# required. Owned by the notification-api team.
+# Registered via internal/metrics.Init(labeledReg).
+# ─────────────────────────────────────────────────────────────────────────────
+tier3:
+  prefix: notification_api_
+  owner: notification-api
+
+  metrics:
+    - name: notification_api_unread_cache_lookups_total
+      type: counter
+      help: "Total Valkey GET calls for the unread notification count (U-3)."
+      labels: []   # const labels injected via LabeledRegisterer
+
+    - name: notification_api_unread_cache_hits_total
+      type: counter
+      help: "Valkey GET hits for the unread count."
+      labels: []
+
+    - name: notification_api_slack_install_total
+      type: counter
+      help: "Slack OAuth install attempts counted at the callback step (T-5)."
+      labels:
+        - name: outcome
+          allowed_values: [success, failed]
+
+    - name: notification_api_teams_install_total
+      type: counter
+      help: "Teams admin-consent install attempts counted at the callback step (T-9)."
+      labels:
+        - name: outcome
+          allowed_values: [success, failed]
+
+    - name: notification_api_callback_total
+      type: counter
+      help: "Provider callback events processed (CB-1, CB-2)."
+      labels:
+        - name: provider
+          allowed_values: [slack, teams]
+        - name: event_type
+          allowed_values: []   # bounded but dynamic — Slack/Teams event type strings
+          cardinality_limit: 20
+        - name: outcome
+          allowed_values: [success, rejected, error]
+
+    - name: notification_api_integration_revocations_total
+      type: counter
+      help: "Successful integration revocations (pending deliveries cancelled)."
+      labels:
+        - name: provider
+          allowed_values: [slack, teams]
+        - name: trigger
+          allowed_values: [admin, callback]
+
+    - name: notification_api_suppression_removes_total
+      type: counter
+      help: "Email suppressions removed by an operator via O-3 DELETE."
+      labels: []
+
+    - name: notification_api_audit_log_failures_total
+      type: counter
+      help: "Best-effort AL-5 audit log call failures (non-paging)."
+      labels: []
+
+# ─────────────────────────────────────────────────────────────────────────────
+# Naming rules
+# ─────────────────────────────────────────────────────────────────────────────
+naming:
+  counter_suffix: _total
+  histogram_suffix: _seconds
+  gauge_must_describe_quantity: true
+
+# ─────────────────────────────────────────────────────────────────────────────
+# High-cardinality label prohibition (Standard, Label Governance)
+# Any label matching these patterns on any tier causes a CI failure.
+# ─────────────────────────────────────────────────────────────────────────────
+prohibited_labels:
+  - user_id
+  - email
+  - tenant_id
+  - request_id
+  - event_id
+  - session_id
+  - correlation_id
+  - trace_id
+
+# ─────────────────────────────────────────────────────────────────────────────
+# Registry compliance
+# ─────────────────────────────────────────────────────────────────────────────
+registry:
+  platform_registry_url: https://observability.internal/registry/platform
+  domain_registry_url:   https://observability.internal/registry/notification
+  require_approval_for:
+    - new platform_* metrics
+    - new notification_* metrics
+    - new label names on shared metrics

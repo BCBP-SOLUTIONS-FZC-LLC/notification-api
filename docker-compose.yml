@@ -1,0 +1,85 @@
+services:
+  app:
+    build:
+      context: .
+      secrets:
+        - go_private_token
+    ports:
+      - "8080:8080"
+      - "9090:9090"
+    environment:
+      ENVIRONMENT: development
+      PORT: "8080"
+      METRICS_PORT: "9090"
+      # PostgreSQL — direct connection (no PgBouncer for local dev)
+      DB_URL: postgres://notification_app:devpassword@postgres:5432/notification?sslmode=disable
+      # Valkey / Redis — unread-count cache
+      VALKEY_ADDR: redis:6379
+      # Slack OAuth & event-signing
+      SLACK_CLIENT_ID: ""
+      SLACK_CLIENT_SECRET: ""
+      SLACK_SIGNING_SECRET: ""
+      SLACK_STATE_SECRET: ""
+      # Microsoft Teams bot
+      TEAMS_BOT_APP_ID: ""
+      # OpenBao (Vault-compatible) secret store
+      OPENBAO_ADDR: ""
+      OPENBAO_TOKEN: ""
+      # HMAC key for obfuscated notification-address IDs
+      ADDR_HMAC_KEY: dev-hmac-key-change-in-production
+      # Minimum schema version accepted by the event consumer
+      NOTIFICATION_SCHEMA_MIN_VERSION: "0.0.0"
+      # Downstream service base URLs
+      AUDIT_LOG_BASE_URL: http://host.docker.internal:8081
+      USER_PROFILE_BASE_URL: http://host.docker.internal:8082
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://localhost:8080/healthz || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 30s
+
+  postgres:
+    image: postgres:19-alpine
+    environment:
+      # The superuser is a separate role; the app role is RLS-bound.
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: devpassword
+      POSTGRES_DB: notification
+    ports:
+      # Host 5535 → container 5432.  Chosen to avoid collisions with
+      # iam-org-membership (5534) and iam-user-profile (5433).
+      - "5535:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d notification"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+
+  redis:
+    image: valkey/valkey:9.2.1-alpine
+    ports:
+      # Host 6381 → container 6379.  Avoids collision with iam-org-membership
+      # (6380) and iam-user-profile (6379).
+      - "6381:6379"
+    healthcheck:
+      test: ["CMD", "valkey-cli", "ping"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+volumes:
+  postgres_data:
+
+secrets:
+  go_private_token:
+    file: .go_private_token

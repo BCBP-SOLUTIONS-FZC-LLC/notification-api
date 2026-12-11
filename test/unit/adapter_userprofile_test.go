@@ -1,8 +1,9 @@
-package userprofile
+package unit
 
 import (
 	"context"
 	"encoding/json"
+	userprofile "github.com/BCBP-SOLUTIONS-FZC-LLC/notification-api/internal/adapter/userprofile"
 	"net/http"
 	"net/http/httptest"
 	"testing"
@@ -12,7 +13,7 @@ import (
 )
 
 func TestNew_ReturnsNonNil(t *testing.T) {
-	c := New("http://localhost:9001")
+	c := userprofile.New("http://localhost:9001")
 	require.NotNil(t, c)
 }
 
@@ -23,11 +24,11 @@ func TestGetNotificationContext_Success_WithEmail(t *testing.T) {
 		assert.Equal(t, http.MethodPost, r.Method)
 		assert.Contains(t, r.URL.Path, "users:notification-context")
 		w.Header().Set("Content-Type", "application/json")
-		_ = json.NewEncoder(w).Encode(NotificationContext{UserID: "uid", Email: &email})
+		_ = json.NewEncoder(w).Encode(userprofile.NotificationContext{UserID: "uid", Email: &email})
 	}))
 	defer srv.Close()
 
-	c := New(srv.URL)
+	c := userprofile.New(srv.URL)
 	nc, err := c.GetNotificationContext(context.Background(), "tenant-id", "user-id")
 	require.NoError(t, err)
 	require.NotNil(t, nc)
@@ -42,7 +43,7 @@ func TestGetNotificationContext_404_ReturnsNilEmail(t *testing.T) {
 	}))
 	defer srv.Close()
 
-	c := New(srv.URL)
+	c := userprofile.New(srv.URL)
 	nc, err := c.GetNotificationContext(context.Background(), "tenant", "user")
 	require.NoError(t, err)
 	require.NotNil(t, nc)
@@ -56,14 +57,14 @@ func TestGetNotificationContext_Non200_ReturnsError(t *testing.T) {
 	}))
 	defer srv.Close()
 
-	c := New(srv.URL)
+	c := userprofile.New(srv.URL)
 	_, err := c.GetNotificationContext(context.Background(), "tenant", "user")
 	assert.Error(t, err)
 }
 
 // Network error → error
 func TestGetNotificationContext_NetworkError_ReturnsError(t *testing.T) {
-	c := New("http://127.0.0.1:1")
+	c := userprofile.New("http://127.0.0.1:1")
 	_, err := c.GetNotificationContext(context.Background(), "tenant", "user")
 	assert.Error(t, err)
 }
@@ -76,7 +77,7 @@ func TestGetNotificationContext_MalformedJSON_ReturnsError(t *testing.T) {
 	}))
 	defer srv.Close()
 
-	c := New(srv.URL)
+	c := userprofile.New(srv.URL)
 	_, err := c.GetNotificationContext(context.Background(), "tenant", "user")
 	assert.Error(t, err)
 }

@@ -23,8 +23,13 @@ export DOCKER_HOST ?= $(DOCKER_SOCKET)
 export APP_NAME APP_ENV BUILD_VERSION
 
 # ── Test package groups ────────────────────────────────────────────────────────
-# Unit tests: white-box tests living alongside source (no build tag).
-TEST_UNIT_PKGS     := ./internal/...
+# Black-box unit tests in test/unit/ — external package, test only public APIs.
+# Mirrors iam-org-membership's TEST_UNIT_PKGS := ./test/unit/...
+TEST_UNIT_PKGS     := ./test/unit/...
+
+# White-box tests in internal/ — same package, access unexported symbols.
+# Mirrors iam-org-membership's TEST_INTERNAL_PKGS := ./internal/adapter/... etc.
+TEST_INTERNAL_PKGS := ./internal/...
 
 # Postgres integration tests: test/postgres/ files tagged //go:build postgres.
 # They spin one testcontainers Postgres per test; cap parallelism to avoid
@@ -141,7 +146,7 @@ lint:
 # can add incremental coverage on top.
 .PHONY: _test-unit
 _test-unit: | .coverage
-	$(GO) test $(TEST_UNIT_PKGS) \
+	$(GO) test $(TEST_UNIT_PKGS) $(TEST_INTERNAL_PKGS) \
 	  -race -count=1 -timeout 120s \
 	  -coverpkg=$(COVER_PKG_LIST) \
 	  -coverprofile=.coverage/unit.out
@@ -182,7 +187,7 @@ _merge-coverage:
 # test-unit: quick iteration without Docker — just unit tests, plain output.
 .PHONY: test-unit
 test-unit:
-	$(GO) test $(TEST_UNIT_PKGS) -count=1 -timeout 60s -v
+	$(GO) test $(TEST_UNIT_PKGS) $(TEST_INTERNAL_PKGS) -count=1 -timeout 60s -v
 
 # test-postgres: run only the Postgres integration suite (requires Docker).
 .PHONY: test-postgres
@@ -194,7 +199,7 @@ test-postgres:
 # test-race: unit tests with the race detector, plain output (no coverage).
 .PHONY: test-race
 test-race:
-	$(GO) test -race $(TEST_UNIT_PKGS) -count=1 -timeout 120s
+	$(GO) test -race $(TEST_UNIT_PKGS) $(TEST_INTERNAL_PKGS) -count=1 -timeout 120s
 
 # test: all suites in sequence (simpler than test-ci; no coverage merging).
 .PHONY: test

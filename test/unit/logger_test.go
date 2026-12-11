@@ -1,7 +1,8 @@
-package logger
+package unit
 
 import (
 	"context"
+	"github.com/BCBP-SOLUTIONS-FZC-LLC/notification-api/internal/logger"
 	"net/http"
 	"net/http/httptest"
 	"testing"
@@ -18,13 +19,13 @@ func init() {
 // ─── New ─────────────────────────────────────────────────────────────────────
 
 func TestNew_Development_ReturnsNonNilLogger(t *testing.T) {
-	l, err := New("development")
+	l, err := logger.New("development")
 	require.NoError(t, err)
 	assert.NotNil(t, l)
 }
 
 func TestNew_Production_ReturnsNonNilLogger(t *testing.T) {
-	l, err := New("production")
+	l, err := logger.New("production")
 	require.NoError(t, err)
 	assert.NotNil(t, l)
 }
@@ -32,14 +33,14 @@ func TestNew_Production_ReturnsNonNilLogger(t *testing.T) {
 // ─── FromContext ──────────────────────────────────────────────────────────────
 
 func TestFromContext_Background_ReturnsNonNil(t *testing.T) {
-	l := FromContext(context.Background())
+	l := logger.FromContext(context.Background())
 	assert.NotNil(t, l)
 }
 
 func TestFromContext_CancelledContext_ReturnsNonNil(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
-	l := FromContext(ctx)
+	l := logger.FromContext(ctx)
 	assert.NotNil(t, l)
 }
 
@@ -50,6 +51,6 @@ func TestFromGin_ValidContext_ReturnsNonNil(t *testing.T) {
 	c, _ := gin.CreateTestContext(w)
 	c.Request, _ = http.NewRequest(http.MethodGet, "/", nil)
 
-	l := FromGin(c)
+	l := logger.FromGin(c)
 	assert.NotNil(t, l)
 }

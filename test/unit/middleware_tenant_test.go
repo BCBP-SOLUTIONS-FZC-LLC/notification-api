@@ -1,6 +1,7 @@
-package middleware
+package unit
 
 import (
+	middleware "github.com/BCBP-SOLUTIONS-FZC-LLC/notification-api/internal/middleware"
 	"net/http"
 	"net/http/httptest"
 	"testing"
@@ -26,10 +27,10 @@ func newTestContext() (*gin.Context, *httptest.ResponseRecorder) {
 
 func TestRequireTenantAdmin_TenantAdmin_CallsNext(t *testing.T) {
 	c, w := newTestContext()
-	c.Set(CtxTenantRoles, []string{"tenant_admin"})
+	c.Set(middleware.CtxTenantRoles, []string{"tenant_admin"})
 
 	nextCalled := false
-	mw := RequireTenantAdmin()
+	mw := middleware.RequireTenantAdmin()
 	c.Set("_test_next", func() { nextCalled = true })
 
 	// Simulate the middleware chain manually.
@@ -42,9 +43,9 @@ func TestRequireTenantAdmin_TenantAdmin_CallsNext(t *testing.T) {
 
 func TestRequireTenantAdmin_TenantOwner_CallsNext(t *testing.T) {
 	c, w := newTestContext()
-	c.Set(CtxTenantRoles, []string{"tenant_owner"})
+	c.Set(middleware.CtxTenantRoles, []string{"tenant_owner"})
 
-	mw := RequireTenantAdmin()
+	mw := middleware.RequireTenantAdmin()
 	mw(c)
 
 	assert.False(t, c.IsAborted())
@@ -53,9 +54,9 @@ func TestRequireTenantAdmin_TenantOwner_CallsNext(t *testing.T) {
 
 func TestRequireTenantAdmin_NoMatchingRole_Returns403(t *testing.T) {
 	c, w := newTestContext()
-	c.Set(CtxTenantRoles, []string{"some_other_role"})
+	c.Set(middleware.CtxTenantRoles, []string{"some_other_role"})
 
-	mw := RequireTenantAdmin()
+	mw := middleware.RequireTenantAdmin()
 	mw(c)
 
 	assert.True(t, c.IsAborted())
@@ -64,9 +65,9 @@ func TestRequireTenantAdmin_NoMatchingRole_Returns403(t *testing.T) {
 
 func TestRequireTenantAdmin_PlatformOperator_Returns403(t *testing.T) {
 	c, w := newTestContext()
-	c.Set(CtxTenantRoles, []string{"platform_operator"})
+	c.Set(middleware.CtxTenantRoles, []string{"platform_operator"})
 
-	mw := RequireTenantAdmin()
+	mw := middleware.RequireTenantAdmin()
 	mw(c)
 
 	assert.True(t, c.IsAborted())
@@ -77,7 +78,7 @@ func TestRequireTenantAdmin_NoRoles_Returns403(t *testing.T) {
 	c, w := newTestContext()
 	// No roles set at all.
 
-	mw := RequireTenantAdmin()
+	mw := middleware.RequireTenantAdmin()
 	mw(c)
 
 	assert.True(t, c.IsAborted())
@@ -86,9 +87,9 @@ func TestRequireTenantAdmin_NoRoles_Returns403(t *testing.T) {
 
 func TestRequireTenantAdmin_MultipleRolesIncludingAdmin_CallsNext(t *testing.T) {
 	c, _ := newTestContext()
-	c.Set(CtxTenantRoles, []string{"some_role", "tenant_admin"})
+	c.Set(middleware.CtxTenantRoles, []string{"some_role", "tenant_admin"})
 
-	mw := RequireTenantAdmin()
+	mw := middleware.RequireTenantAdmin()
 	mw(c)
 
 	assert.False(t, c.IsAborted())
@@ -98,33 +99,33 @@ func TestRequireTenantAdmin_MultipleRolesIncludingAdmin_CallsNext(t *testing.T) 
 
 func TestUserID_FromContextKey(t *testing.T) {
 	c, _ := newTestContext()
-	c.Set(CtxUserID, "user-abc")
+	c.Set(middleware.CtxUserID, "user-abc")
 
-	got := UserID(c)
+	got := middleware.UserID(c)
 	assert.Equal(t, "user-abc", got)
 }
 
 func TestUserID_FallbackFromHeader(t *testing.T) {
 	c, _ := newTestContext()
-	c.Request.Header.Set(HeaderUserID, "user-from-header")
+	c.Request.Header.Set(middleware.HeaderUserID, "user-from-header")
 
-	got := UserID(c)
+	got := middleware.UserID(c)
 	assert.Equal(t, "user-from-header", got)
 }
 
 func TestUserID_NeitherSet_ReturnsEmpty(t *testing.T) {
 	c, _ := newTestContext()
 
-	got := UserID(c)
+	got := middleware.UserID(c)
 	assert.Equal(t, "", got)
 }
 
 func TestUserID_ContextKeyTakesPrecedenceOverHeader(t *testing.T) {
 	c, _ := newTestContext()
-	c.Set(CtxUserID, "ctx-user")
-	c.Request.Header.Set(HeaderUserID, "header-user")
+	c.Set(middleware.CtxUserID, "ctx-user")
+	c.Request.Header.Set(middleware.HeaderUserID, "header-user")
 
-	got := UserID(c)
+	got := middleware.UserID(c)
 	assert.Equal(t, "ctx-user", got)
 }
 
@@ -132,17 +133,17 @@ func TestUserID_ContextKeyTakesPrecedenceOverHeader(t *testing.T) {
 
 func TestTenantID_FromContextKey(t *testing.T) {
 	c, _ := newTestContext()
-	c.Set(CtxTenantID, "tenant-xyz")
+	c.Set(middleware.CtxTenantID, "tenant-xyz")
 
-	got := TenantID(c)
+	got := middleware.TenantID(c)
 	assert.Equal(t, "tenant-xyz", got)
 }
 
 func TestTenantID_FallbackFromHeader(t *testing.T) {
 	c, _ := newTestContext()
-	c.Request.Header.Set(HeaderTenantID, "tenant-from-header")
+	c.Request.Header.Set(middleware.HeaderTenantID, "tenant-from-header")
 
-	got := TenantID(c)
+	got := middleware.TenantID(c)
 	assert.Equal(t, "tenant-from-header", got)
 }
 
@@ -150,17 +151,17 @@ func TestTenantID_FallbackFromHeader(t *testing.T) {
 
 func TestTenantRoles_FromContextKey(t *testing.T) {
 	c, _ := newTestContext()
-	c.Set(CtxTenantRoles, []string{"tenant_admin", "some_role"})
+	c.Set(middleware.CtxTenantRoles, []string{"tenant_admin", "some_role"})
 
-	got := TenantRoles(c)
+	got := middleware.TenantRoles(c)
 	assert.Equal(t, []string{"tenant_admin", "some_role"}, got)
 }
 
 func TestTenantRoles_FallbackFromHeader_CommaSeparated(t *testing.T) {
 	c, _ := newTestContext()
-	c.Request.Header.Set(HeaderTenantRoles, "tenant_admin, platform_operator , viewer")
+	c.Request.Header.Set(middleware.HeaderTenantRoles, "tenant_admin, platform_operator , viewer")
 
-	got := TenantRoles(c)
+	got := middleware.TenantRoles(c)
 	assert.Equal(t, []string{"tenant_admin", "platform_operator", "viewer"}, got)
 }
 
@@ -168,15 +169,15 @@ func TestTenantRoles_EmptyHeader_ReturnsNil(t *testing.T) {
 	c, _ := newTestContext()
 	// No context key, no header.
 
-	got := TenantRoles(c)
+	got := middleware.TenantRoles(c)
 	assert.Nil(t, got)
 }
 
 func TestTenantRoles_ContextKeyNotStringSlice_FallsBackToHeader(t *testing.T) {
 	c, _ := newTestContext()
-	c.Set(CtxTenantRoles, 42) // wrong type
-	c.Request.Header.Set(HeaderTenantRoles, "tenant_admin")
+	c.Set(middleware.CtxTenantRoles, 42) // wrong type
+	c.Request.Header.Set(middleware.HeaderTenantRoles, "tenant_admin")
 
-	got := TenantRoles(c)
+	got := middleware.TenantRoles(c)
 	assert.Equal(t, []string{"tenant_admin"}, got)
 }

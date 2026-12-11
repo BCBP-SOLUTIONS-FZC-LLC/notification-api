@@ -1,6 +1,7 @@
-package middleware
+package unit
 
 import (
+	middleware "github.com/BCBP-SOLUTIONS-FZC-LLC/notification-api/internal/middleware"
 	"net/http"
 	"testing"
 
@@ -11,9 +12,9 @@ import (
 
 func TestRequireOperatorRole_PlatformOperator_CallsNext(t *testing.T) {
 	c, _ := newTestContext()
-	c.Set(CtxTenantRoles, []string{"platform_operator"})
+	c.Set(middleware.CtxTenantRoles, []string{"platform_operator"})
 
-	mw := RequireOperatorRole()
+	mw := middleware.RequireOperatorRole()
 	mw(c)
 
 	assert.False(t, c.IsAborted())
@@ -21,9 +22,9 @@ func TestRequireOperatorRole_PlatformOperator_CallsNext(t *testing.T) {
 
 func TestRequireOperatorRole_TenantAdmin_Returns403(t *testing.T) {
 	c, w := newTestContext()
-	c.Set(CtxTenantRoles, []string{"tenant_admin"})
+	c.Set(middleware.CtxTenantRoles, []string{"tenant_admin"})
 
-	mw := RequireOperatorRole()
+	mw := middleware.RequireOperatorRole()
 	mw(c)
 
 	assert.True(t, c.IsAborted())
@@ -34,7 +35,7 @@ func TestRequireOperatorRole_NoRoles_Returns403(t *testing.T) {
 	c, w := newTestContext()
 	// No roles set.
 
-	mw := RequireOperatorRole()
+	mw := middleware.RequireOperatorRole()
 	mw(c)
 
 	assert.True(t, c.IsAborted())
@@ -43,9 +44,9 @@ func TestRequireOperatorRole_NoRoles_Returns403(t *testing.T) {
 
 func TestRequireOperatorRole_MultipleRolesIncludingOperator_CallsNext(t *testing.T) {
 	c, _ := newTestContext()
-	c.Set(CtxTenantRoles, []string{"tenant_admin", "platform_operator"})
+	c.Set(middleware.CtxTenantRoles, []string{"tenant_admin", "platform_operator"})
 
-	mw := RequireOperatorRole()
+	mw := middleware.RequireOperatorRole()
 	mw(c)
 
 	assert.False(t, c.IsAborted())
@@ -53,9 +54,9 @@ func TestRequireOperatorRole_MultipleRolesIncludingOperator_CallsNext(t *testing
 
 func TestRequireOperatorRole_FromHeader_PlatformOperator(t *testing.T) {
 	c, _ := newTestContext()
-	c.Request.Header.Set(HeaderTenantRoles, "platform_operator")
+	c.Request.Header.Set(middleware.HeaderTenantRoles, "platform_operator")
 
-	mw := RequireOperatorRole()
+	mw := middleware.RequireOperatorRole()
 	mw(c)
 
 	assert.False(t, c.IsAborted())

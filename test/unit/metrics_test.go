@@ -1,6 +1,7 @@
-package metrics
+package unit
 
 import (
+	"github.com/BCBP-SOLUTIONS-FZC-LLC/notification-api/internal/metrics"
 	"testing"
 
 	"github.com/prometheus/client_golang/prometheus"
@@ -12,14 +13,14 @@ import (
 
 func TestLabeledRegisterer_ReturnsNonNil(t *testing.T) {
 	base := prometheus.NewRegistry()
-	reg := LabeledRegisterer(base, "test")
+	reg := metrics.LabeledRegisterer(base, "test")
 	require.NotNil(t, reg)
 }
 
 func TestLabeledRegisterer_DifferentEnvs_BothNonNil(t *testing.T) {
 	base := prometheus.NewRegistry()
-	reg1 := LabeledRegisterer(base, "development")
-	reg2 := LabeledRegisterer(base, "production")
+	reg1 := metrics.LabeledRegisterer(base, "development")
+	reg2 := metrics.LabeledRegisterer(base, "production")
 	assert.NotNil(t, reg1)
 	assert.NotNil(t, reg2)
 }
@@ -28,9 +29,9 @@ func TestLabeledRegisterer_DifferentEnvs_BothNonNil(t *testing.T) {
 
 func TestInit_RegistersAllCountersWithoutPanic(t *testing.T) {
 	reg := prometheus.NewRegistry()
-	labeledReg := LabeledRegisterer(reg, "test")
+	labeledReg := metrics.LabeledRegisterer(reg, "test")
 	assert.NotPanics(t, func() {
-		Init(labeledReg)
+		metrics.Init(labeledReg)
 	})
 }
 
@@ -38,95 +39,95 @@ func TestInit_CalledTwiceOnDifferentRegistries_DoesNotPanic(t *testing.T) {
 	reg1 := prometheus.NewRegistry()
 	reg2 := prometheus.NewRegistry()
 	assert.NotPanics(t, func() {
-		Init(LabeledRegisterer(reg1, "test"))
-		Init(LabeledRegisterer(reg2, "test"))
+		metrics.Init(metrics.LabeledRegisterer(reg1, "test"))
+		metrics.Init(metrics.LabeledRegisterer(reg2, "test"))
 	})
 }
 
 // ─── Pre-allocated counter vars (usable without calling Init) ─────────────────
 
 func TestUnreadCacheLookups_PreAllocated_NonNil(t *testing.T) {
-	assert.NotNil(t, UnreadCacheLookups)
+	assert.NotNil(t, metrics.UnreadCacheLookups)
 }
 
 func TestUnreadCacheHits_PreAllocated_NonNil(t *testing.T) {
-	assert.NotNil(t, UnreadCacheHits)
+	assert.NotNil(t, metrics.UnreadCacheHits)
 }
 
 func TestSlackInstall_PreAllocated_NonNil(t *testing.T) {
-	assert.NotNil(t, SlackInstall)
+	assert.NotNil(t, metrics.SlackInstall)
 }
 
 func TestTeamsInstall_PreAllocated_NonNil(t *testing.T) {
-	assert.NotNil(t, TeamsInstall)
+	assert.NotNil(t, metrics.TeamsInstall)
 }
 
 func TestCallbackTotal_PreAllocated_NonNil(t *testing.T) {
-	assert.NotNil(t, CallbackTotal)
+	assert.NotNil(t, metrics.CallbackTotal)
 }
 
 func TestIntegrationRevocations_PreAllocated_NonNil(t *testing.T) {
-	assert.NotNil(t, IntegrationRevocations)
+	assert.NotNil(t, metrics.IntegrationRevocations)
 }
 
 func TestSuppressionRemoves_PreAllocated_NonNil(t *testing.T) {
-	assert.NotNil(t, SuppressionRemoves)
+	assert.NotNil(t, metrics.SuppressionRemoves)
 }
 
 func TestAuditLogFailures_PreAllocated_NonNil(t *testing.T) {
-	assert.NotNil(t, AuditLogFailures)
+	assert.NotNil(t, metrics.AuditLogFailures)
 }
 
 // ─── Counter increment smoke tests (no panic, no Init needed) ────────────────
 
 func TestSlackInstall_Inc_DoesNotPanic(t *testing.T) {
 	assert.NotPanics(t, func() {
-		SlackInstall.WithLabelValues("success").Inc()
-		SlackInstall.WithLabelValues("failed").Inc()
+		metrics.SlackInstall.WithLabelValues("success").Inc()
+		metrics.SlackInstall.WithLabelValues("failed").Inc()
 	})
 }
 
 func TestCallbackTotal_Inc_DoesNotPanic(t *testing.T) {
 	assert.NotPanics(t, func() {
-		CallbackTotal.WithLabelValues("slack", "url_verification", "success").Inc()
-		CallbackTotal.WithLabelValues("teams", "message", "rejected").Inc()
+		metrics.CallbackTotal.WithLabelValues("slack", "url_verification", "success").Inc()
+		metrics.CallbackTotal.WithLabelValues("teams", "message", "rejected").Inc()
 	})
 }
 
 func TestIntegrationRevocations_Inc_DoesNotPanic(t *testing.T) {
 	assert.NotPanics(t, func() {
-		IntegrationRevocations.WithLabelValues("slack", "admin").Inc()
-		IntegrationRevocations.WithLabelValues("teams", "callback").Inc()
+		metrics.IntegrationRevocations.WithLabelValues("slack", "admin").Inc()
+		metrics.IntegrationRevocations.WithLabelValues("teams", "callback").Inc()
 	})
 }
 
 func TestUnreadCacheLookups_Inc_DoesNotPanic(t *testing.T) {
 	assert.NotPanics(t, func() {
-		UnreadCacheLookups.Inc()
+		metrics.UnreadCacheLookups.Inc()
 	})
 }
 
 func TestUnreadCacheHits_Inc_DoesNotPanic(t *testing.T) {
 	assert.NotPanics(t, func() {
-		UnreadCacheHits.Inc()
+		metrics.UnreadCacheHits.Inc()
 	})
 }
 
 func TestSuppressionRemoves_Inc_DoesNotPanic(t *testing.T) {
 	assert.NotPanics(t, func() {
-		SuppressionRemoves.Inc()
+		metrics.SuppressionRemoves.Inc()
 	})
 }
 
 func TestAuditLogFailures_Inc_DoesNotPanic(t *testing.T) {
 	assert.NotPanics(t, func() {
-		AuditLogFailures.Inc()
+		metrics.AuditLogFailures.Inc()
 	})
 }
 
 func TestTeamsInstall_Inc_DoesNotPanic(t *testing.T) {
 	assert.NotPanics(t, func() {
-		TeamsInstall.WithLabelValues("success").Inc()
-		TeamsInstall.WithLabelValues("failed").Inc()
+		metrics.TeamsInstall.WithLabelValues("success").Inc()
+		metrics.TeamsInstall.WithLabelValues("failed").Inc()
 	})
 }

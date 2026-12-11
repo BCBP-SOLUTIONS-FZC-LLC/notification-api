@@ -1,6 +1,7 @@
-package middleware
+package unit
 
 import (
+	middleware "github.com/BCBP-SOLUTIONS-FZC-LLC/notification-api/internal/middleware"
 	"testing"
 
 	gincommon "github.com/BCBP-SOLUTIONS-FZC-LLC/platform-gincommon/v2/pkg/gincommon"
@@ -16,7 +17,7 @@ import (
 func TestGUCBridgeMiddleware_NoRequestContext_DoesNotPanic(t *testing.T) {
 	c, _ := newTestContext()
 
-	mw := GUCBridgeMiddleware()
+	mw := middleware.GUCBridgeMiddleware()
 	assert.NotPanics(t, func() {
 		mw(c)
 	})
@@ -28,7 +29,7 @@ func TestGUCBridgeMiddleware_NoRequestContext_DoesNotPanic(t *testing.T) {
 // TestGUCBridgeMiddleware_ReturnsHandlerFunc verifies the factory returns a
 // non-nil handler.
 func TestGUCBridgeMiddleware_ReturnsNonNilHandler(t *testing.T) {
-	mw := GUCBridgeMiddleware()
+	mw := middleware.GUCBridgeMiddleware()
 	assert.NotNil(t, mw)
 }
 
@@ -47,7 +48,7 @@ func TestGUCBridgeMiddleware_WithRequestContext_DoesNotPanicAndCallsNext(t *test
 	// Inject as *domain.RequestContext under the key gincommon.RequestContext reads.
 	c.Set(gincommon.RequestContextKey, rc)
 
-	mw := GUCBridgeMiddleware()
+	mw := middleware.GUCBridgeMiddleware()
 	assert.NotPanics(t, func() {
 		mw(c)
 	})

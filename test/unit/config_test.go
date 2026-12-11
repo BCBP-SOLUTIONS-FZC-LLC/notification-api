@@ -1,8 +1,9 @@
-package config
+package unit
 
 import (
 	"testing"
 
+	"github.com/BCBP-SOLUTIONS-FZC-LLC/notification-api/internal/config"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -36,7 +37,7 @@ func TestLoad_AllRequiredVars_ReturnsConfig(t *testing.T) {
 	t.Setenv("VALKEY_PASSWORD", "v4lk3y-pass")
 	t.Setenv("APP_BASE_URL", "https://app.example.com")
 
-	cfg, err := Load()
+	cfg, err := config.Load()
 	require.NoError(t, err)
 	require.NotNil(t, cfg)
 
@@ -66,7 +67,7 @@ func TestLoad_PORT_DefaultIs8080(t *testing.T) {
 	setRequiredEnv(t)
 	// PORT not set → default.
 
-	cfg, err := Load()
+	cfg, err := config.Load()
 	require.NoError(t, err)
 	assert.Equal(t, 8080, cfg.Port)
 }
@@ -75,7 +76,7 @@ func TestLoad_METRICS_PORT_DefaultIs9090(t *testing.T) {
 	setRequiredEnv(t)
 	// METRICS_PORT not set → default.
 
-	cfg, err := Load()
+	cfg, err := config.Load()
 	require.NoError(t, err)
 	assert.Equal(t, 9090, cfg.MetricsPort)
 }
@@ -86,7 +87,7 @@ func TestLoad_VALKEY_PASSWORD_Optional(t *testing.T) {
 	setRequiredEnv(t)
 	// VALKEY_PASSWORD not set → empty string is allowed.
 
-	cfg, err := Load()
+	cfg, err := config.Load()
 	require.NoError(t, err)
 	assert.Equal(t, "", cfg.ValkeyPassword)
 }
@@ -95,7 +96,7 @@ func TestLoad_APP_BASE_URL_Optional(t *testing.T) {
 	setRequiredEnv(t)
 	// APP_BASE_URL not set → empty string is allowed.
 
-	cfg, err := Load()
+	cfg, err := config.Load()
 	require.NoError(t, err)
 	assert.Equal(t, "", cfg.AppBaseURL)
 }
@@ -106,7 +107,7 @@ func TestLoad_MissingDB_URL_ReturnsError(t *testing.T) {
 	setRequiredEnv(t)
 	t.Setenv("DB_URL", "")
 
-	_, err := Load()
+	_, err := config.Load()
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "DB_URL")
 }
@@ -116,7 +117,7 @@ func TestLoad_MissingMultipleVars_ErrorListsAll(t *testing.T) {
 	t.Setenv("SLACK_CLIENT_ID", "")
 	t.Setenv("OPENBAO_ADDR", "")
 
-	_, err := Load()
+	_, err := config.Load()
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "SLACK_CLIENT_ID")
 	assert.Contains(t, err.Error(), "OPENBAO_ADDR")
@@ -128,7 +129,7 @@ func TestLoad_PORT_InvalidValue_ReturnsError(t *testing.T) {
 	setRequiredEnv(t)
 	t.Setenv("PORT", "not-a-number")
 
-	_, err := Load()
+	_, err := config.Load()
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "PORT")
 }
@@ -137,7 +138,7 @@ func TestLoad_METRICS_PORT_InvalidValue_ReturnsError(t *testing.T) {
 	setRequiredEnv(t)
 	t.Setenv("METRICS_PORT", "abc")
 
-	_, err := Load()
+	_, err := config.Load()
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "METRICS_PORT")
 }

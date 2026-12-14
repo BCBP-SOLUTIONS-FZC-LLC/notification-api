@@ -17,13 +17,14 @@ import (
 // O-2-DB-01: DeliveryRepo.GetByID returns nil for non-existent delivery
 func TestDeliveryRepo_GetByID_NotFound_ReturnsNil(t *testing.T) {
 	t.Parallel()
-	pool := setupPool(t)
+	appPool, rawPool := setupTestDB(t)
+	_ = rawPool
 	r := &repo.DeliveryRepo{}
 
 	tenantID := uuid.New()
 	ctx := withTenantCtx(tenantID.String())
 	var delivery *repo.Delivery
-	err := pgcommon.RunInTx(ctx, pool, pgcommon.TxOptions{}, func(ctx context.Context, tx pgcommon.Tx) error {
+	err := pgcommon.RunInTx(ctx, appPool, pgcommon.TxOptions{}, func(ctx context.Context, tx pgcommon.Tx) error {
 		var e error
 		delivery, e = r.GetByID(ctx, tx, tenantID, uuid.New())
 		return e
@@ -35,18 +36,19 @@ func TestDeliveryRepo_GetByID_NotFound_ReturnsNil(t *testing.T) {
 // O-2-DB-02: DeliveryRepo.GetByID returns delivery when it exists
 func TestDeliveryRepo_GetByID_Found_ReturnsDelivery(t *testing.T) {
 	t.Parallel()
-	pool := setupPool(t)
+	appPool, rawPool := setupTestDB(t)
+	_ = rawPool
 	r := &repo.DeliveryRepo{}
 
 	tenantID := uuid.New()
 	userID := uuid.New()
-	n := seedNotification(t, pool, tenantID, userID)
+	n := seedNotification(t, rawPool, tenantID, userID)
 
 	// Seed a delivery row
 	deliveryID := uuid.New()
 	now := time.Now().UTC().Truncate(time.Microsecond)
 	ctx := withTenantCtx(tenantID.String())
-	err := pgcommon.RunInTx(ctx, pool, pgcommon.TxOptions{}, func(ctx context.Context, tx pgcommon.Tx) error {
+	err := pgcommon.RunInTx(ctx, appPool, pgcommon.TxOptions{}, func(ctx context.Context, tx pgcommon.Tx) error {
 		_, e := tx.Exec(ctx, `
 			INSERT INTO notification_deliveries
 			  (id, tenant_id, notification_id, notification_created_at, channel, target_ref, status, created_at, updated_at)
@@ -57,7 +59,7 @@ func TestDeliveryRepo_GetByID_Found_ReturnsDelivery(t *testing.T) {
 	require.NoError(t, err)
 
 	var delivery *repo.Delivery
-	err = pgcommon.RunInTx(ctx, pool, pgcommon.TxOptions{}, func(ctx context.Context, tx pgcommon.Tx) error {
+	err = pgcommon.RunInTx(ctx, appPool, pgcommon.TxOptions{}, func(ctx context.Context, tx pgcommon.Tx) error {
 		var e error
 		delivery, e = r.GetByID(ctx, tx, tenantID, deliveryID)
 		return e

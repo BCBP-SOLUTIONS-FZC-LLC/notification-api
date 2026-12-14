@@ -34,7 +34,8 @@ TEST_INTERNAL_PKGS := ./internal/...
 # Postgres integration tests: test/postgres/ files tagged //go:build postgres.
 # They spin one testcontainers Postgres per test; cap parallelism to avoid
 # too many containers at once on a dev machine.
-TEST_POSTGRES_PKGS := ./test/postgres/...
+# DB integration tests in test/postgres/ and white-box handler tests tagged //go:build postgres
+TEST_POSTGRES_PKGS := ./test/postgres/... ./internal/handler/...
 
 TEST_POSTGRES_PARALLEL ?= 4
 

@@ -16,7 +16,8 @@ import (
 // U-7-DB-01: Register creates a new push device
 func TestPushDeviceRepo_Register_CreatesDevice(t *testing.T) {
 	t.Parallel()
-	pool := setupPool(t)
+	appPool, rawPool := setupTestDB(t)
+	_ = rawPool
 	r := &repo.PushDeviceRepo{}
 
 	tenantID := uuid.New()
@@ -25,7 +26,7 @@ func TestPushDeviceRepo_Register_CreatesDevice(t *testing.T) {
 
 	ctx := withTenantCtx(tenantID.String())
 	var result repo.UpsertResult
-	err := pgcommon.RunInTx(ctx, pool, pgcommon.TxOptions{}, func(ctx context.Context, tx pgcommon.Tx) error {
+	err := pgcommon.RunInTx(ctx, appPool, pgcommon.TxOptions{}, func(ctx context.Context, tx pgcommon.Tx) error {
 		var e error
 		result, e = r.Register(ctx, tx, tenantID, userID, "android", fcmToken, nil, nil)
 		return e
@@ -38,7 +39,8 @@ func TestPushDeviceRepo_Register_CreatesDevice(t *testing.T) {
 // U-7-DB-02: Register with same token returns Inserted=false (upsert)
 func TestPushDeviceRepo_Register_SameToken_UpdatesExisting(t *testing.T) {
 	t.Parallel()
-	pool := setupPool(t)
+	appPool, rawPool := setupTestDB(t)
+	_ = rawPool
 	r := &repo.PushDeviceRepo{}
 
 	tenantID := uuid.New()
@@ -47,12 +49,12 @@ func TestPushDeviceRepo_Register_SameToken_UpdatesExisting(t *testing.T) {
 
 	ctx := withTenantCtx(tenantID.String())
 	var r1, r2 repo.UpsertResult
-	_ = pgcommon.RunInTx(ctx, pool, pgcommon.TxOptions{}, func(ctx context.Context, tx pgcommon.Tx) error {
+	_ = pgcommon.RunInTx(ctx, appPool, pgcommon.TxOptions{}, func(ctx context.Context, tx pgcommon.Tx) error {
 		var e error
 		r1, e = r.Register(ctx, tx, tenantID, userID, "ios", fcmToken, nil, nil)
 		return e
 	})
-	_ = pgcommon.RunInTx(ctx, pool, pgcommon.TxOptions{}, func(ctx context.Context, tx pgcommon.Tx) error {
+	_ = pgcommon.RunInTx(ctx, appPool, pgcommon.TxOptions{}, func(ctx context.Context, tx pgcommon.Tx) error {
 		var e error
 		r2, e = r.Register(ctx, tx, tenantID, userID, "ios", fcmToken, nil, nil)
 		return e
@@ -66,7 +68,8 @@ func TestPushDeviceRepo_Register_SameToken_UpdatesExisting(t *testing.T) {
 // U-8-DB-01: Deactivate sets deactivated_at
 func TestPushDeviceRepo_Deactivate_SetsDeactivatedAt(t *testing.T) {
 	t.Parallel()
-	pool := setupPool(t)
+	appPool, rawPool := setupTestDB(t)
+	_ = rawPool
 	r := &repo.PushDeviceRepo{}
 
 	tenantID := uuid.New()
@@ -75,20 +78,20 @@ func TestPushDeviceRepo_Deactivate_SetsDeactivatedAt(t *testing.T) {
 
 	ctx := withTenantCtx(tenantID.String())
 	var deviceID uuid.UUID
-	_ = pgcommon.RunInTx(ctx, pool, pgcommon.TxOptions{}, func(ctx context.Context, tx pgcommon.Tx) error {
+	_ = pgcommon.RunInTx(ctx, appPool, pgcommon.TxOptions{}, func(ctx context.Context, tx pgcommon.Tx) error {
 		result, e := r.Register(ctx, tx, tenantID, userID, "web", fcmToken, nil, nil)
 		deviceID = result.ID
 		return e
 	})
 
-	err := pgcommon.RunInTx(ctx, pool, pgcommon.TxOptions{}, func(ctx context.Context, tx pgcommon.Tx) error {
+	err := pgcommon.RunInTx(ctx, appPool, pgcommon.TxOptions{}, func(ctx context.Context, tx pgcommon.Tx) error {
 		return r.Deactivate(ctx, tx, tenantID, userID, deviceID)
 	})
 	require.NoError(t, err)
 
 	// ListActive must return empty after deactivation
 	var devices []repo.PushDevice
-	_ = pgcommon.RunInTx(ctx, pool, pgcommon.TxOptions{}, func(ctx context.Context, tx pgcommon.Tx) error {
+	_ = pgcommon.RunInTx(ctx, appPool, pgcommon.TxOptions{}, func(ctx context.Context, tx pgcommon.Tx) error {
 		var e error
 		devices, e = r.ListActive(ctx, tx, tenantID, userID)
 		return e
@@ -99,7 +102,8 @@ func TestPushDeviceRepo_Deactivate_SetsDeactivatedAt(t *testing.T) {
 // U-9-DB-01: ListActive returns active devices
 func TestPushDeviceRepo_ListActive_ReturnsActiveDevices(t *testing.T) {
 	t.Parallel()
-	pool := setupPool(t)
+	appPool, rawPool := setupTestDB(t)
+	_ = rawPool
 	r := &repo.PushDeviceRepo{}
 
 	tenantID := uuid.New()
@@ -108,14 +112,14 @@ func TestPushDeviceRepo_ListActive_ReturnsActiveDevices(t *testing.T) {
 	ctx := withTenantCtx(tenantID.String())
 	for i := 0; i < 2; i++ {
 		fcmToken := "list-active-token-" + uuid.New().String()
-		_ = pgcommon.RunInTx(ctx, pool, pgcommon.TxOptions{}, func(ctx context.Context, tx pgcommon.Tx) error {
+		_ = pgcommon.RunInTx(ctx, appPool, pgcommon.TxOptions{}, func(ctx context.Context, tx pgcommon.Tx) error {
 			_, e := r.Register(ctx, tx, tenantID, userID, "android", fcmToken, nil, nil)
 			return e
 		})
 	}
 
 	var devices []repo.PushDevice
-	err := pgcommon.RunInTx(ctx, pool, pgcommon.TxOptions{}, func(ctx context.Context, tx pgcommon.Tx) error {
+	err := pgcommon.RunInTx(ctx, appPool, pgcommon.TxOptions{}, func(ctx context.Context, tx pgcommon.Tx) error {
 		var e error
 		devices, e = r.ListActive(ctx, tx, tenantID, userID)
 		return e

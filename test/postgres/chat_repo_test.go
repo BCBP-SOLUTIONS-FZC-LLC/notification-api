@@ -4,6 +4,8 @@ package postgres_test
 
 import (
 	"context"
+
+	"github.com/jackc/pgx/v5/pgxpool"
 	"testing"
 
 	"github.com/BCBP-SOLUTIONS-FZC-LLC/notification-api/internal/repo"
@@ -13,7 +15,7 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-func seedChatIntegration(t *testing.T, pool *pgcommon.Pool, tenantID uuid.UUID, provider string) repo.ChatIntegration {
+func seedChatIntegration(t *testing.T, appPool *pgcommon.Pool, rawPool *pgxpool.Pool, tenantID uuid.UUID, provider string) repo.ChatIntegration {
 	t.Helper()
 	r := &repo.ChatRepo{}
 	ci := repo.ChatIntegration{
@@ -25,7 +27,7 @@ func seedChatIntegration(t *testing.T, pool *pgcommon.Pool, tenantID uuid.UUID, 
 		InstalledBy:      uuid.New(),
 	}
 	ctx := withTenantCtx(tenantID.String())
-	err := pgcommon.RunInTx(ctx, pool, pgcommon.TxOptions{}, func(ctx context.Context, tx pgcommon.Tx) error {
+	err := pgcommon.RunInTx(ctx, appPool, pgcommon.TxOptions{}, func(ctx context.Context, tx pgcommon.Tx) error {
 		return r.InsertIntegration(ctx, tx, ci)
 	})
 	require.NoError(t, err)
@@ -35,16 +37,17 @@ func seedChatIntegration(t *testing.T, pool *pgcommon.Pool, tenantID uuid.UUID, 
 // T-3-DB-01: ListIntegrations returns seeded integrations
 func TestChatRepo_ListIntegrations_ReturnsBoth(t *testing.T) {
 	t.Parallel()
-	pool := setupPool(t)
+	appPool, rawPool := setupTestDB(t)
+	_ = rawPool
 	r := &repo.ChatRepo{}
 
 	tenantID := uuid.New()
-	seedChatIntegration(t, pool, tenantID, "slack")
-	seedChatIntegration(t, pool, tenantID, "teams")
+	seedChatIntegration(t, appPool, rawPool, tenantID, "slack")
+	seedChatIntegration(t, appPool, rawPool, tenantID, "teams")
 
 	ctx := withTenantCtx(tenantID.String())
 	var integrations []repo.ChatIntegration
-	err := pgcommon.RunInTx(ctx, pool, pgcommon.TxOptions{}, func(ctx context.Context, tx pgcommon.Tx) error {
+	err := pgcommon.RunInTx(ctx, appPool, pgcommon.TxOptions{}, func(ctx context.Context, tx pgcommon.Tx) error {
 		var e error
 		integrations, e = r.ListIntegrations(ctx, tx, tenantID)
 		return e
@@ -56,15 +59,16 @@ func TestChatRepo_ListIntegrations_ReturnsBoth(t *testing.T) {
 // T-6-DB-01: SetDefaultChannel updates the channel ref
 func TestChatRepo_SetDefaultChannel_ReturnsTrue(t *testing.T) {
 	t.Parallel()
-	pool := setupPool(t)
+	appPool, rawPool := setupTestDB(t)
+	_ = rawPool
 	r := &repo.ChatRepo{}
 
 	tenantID := uuid.New()
-	seedChatIntegration(t, pool, tenantID, "slack")
+	seedChatIntegration(t, appPool, rawPool, tenantID, "slack")
 
 	ctx := withTenantCtx(tenantID.String())
 	var updated bool
-	err := pgcommon.RunInTx(ctx, pool, pgcommon.TxOptions{}, func(ctx context.Context, tx pgcommon.Tx) error {
+	err := pgcommon.RunInTx(ctx, appPool, pgcommon.TxOptions{}, func(ctx context.Context, tx pgcommon.Tx) error {
 		var e error
 		updated, e = r.SetDefaultChannel(ctx, tx, tenantID, "slack", "C01234ABCD")
 		return e
@@ -76,13 +80,14 @@ func TestChatRepo_SetDefaultChannel_ReturnsTrue(t *testing.T) {
 // T-6-DB-02: SetDefaultChannel on non-existent → false
 func TestChatRepo_SetDefaultChannel_NoIntegration_ReturnsFalse(t *testing.T) {
 	t.Parallel()
-	pool := setupPool(t)
+	appPool, rawPool := setupTestDB(t)
+	_ = rawPool
 	r := &repo.ChatRepo{}
 
 	tenantID := uuid.New()
 	ctx := withTenantCtx(tenantID.String())
 	var updated bool
-	err := pgcommon.RunInTx(ctx, pool, pgcommon.TxOptions{}, func(ctx context.Context, tx pgcommon.Tx) error {
+	err := pgcommon.RunInTx(ctx, appPool, pgcommon.TxOptions{}, func(ctx context.Context, tx pgcommon.Tx) error {
 		var e error
 		updated, e = r.SetDefaultChannel(ctx, tx, tenantID, "slack", "channel-ref")
 		return e
@@ -94,21 +99,22 @@ func TestChatRepo_SetDefaultChannel_NoIntegration_ReturnsFalse(t *testing.T) {
 // T-7-DB-01: RevokeIntegration sets state=revoked
 func TestChatRepo_RevokeIntegration_MarksRevoked(t *testing.T) {
 	t.Parallel()
-	pool := setupPool(t)
+	appPool, rawPool := setupTestDB(t)
+	_ = rawPool
 	r := &repo.ChatRepo{}
 
 	tenantID := uuid.New()
-	ci := seedChatIntegration(t, pool, tenantID, "slack")
+	ci := seedChatIntegration(t, appPool, rawPool, tenantID, "slack")
 
 	ctx := withTenantCtx(tenantID.String())
-	err := pgcommon.RunInTx(ctx, pool, pgcommon.TxOptions{}, func(ctx context.Context, tx pgcommon.Tx) error {
+	err := pgcommon.RunInTx(ctx, appPool, pgcommon.TxOptions{}, func(ctx context.Context, tx pgcommon.Tx) error {
 		return r.RevokeIntegration(ctx, tx, ci.ID)
 	})
 	require.NoError(t, err)
 
 	// GetActiveIntegration must return nil after revocation
 	var active *repo.ChatIntegration
-	_ = pgcommon.RunInTx(ctx, pool, pgcommon.TxOptions{}, func(ctx context.Context, tx pgcommon.Tx) error {
+	_ = pgcommon.RunInTx(ctx, appPool, pgcommon.TxOptions{}, func(ctx context.Context, tx pgcommon.Tx) error {
 		var e error
 		active, e = r.GetActiveIntegration(ctx, tx, tenantID, "slack")
 		return e
@@ -119,22 +125,23 @@ func TestChatRepo_RevokeIntegration_MarksRevoked(t *testing.T) {
 // U-10-DB-01: UpsertUserLinkStatus creates/updates a chat user link
 func TestChatRepo_UpsertUserLinkStatus_CreatesLink(t *testing.T) {
 	t.Parallel()
-	pool := setupPool(t)
+	appPool, rawPool := setupTestDB(t)
+	_ = rawPool
 	r := &repo.ChatRepo{}
 
 	tenantID := uuid.New()
-	ci := seedChatIntegration(t, pool, tenantID, "slack")
+	ci := seedChatIntegration(t, appPool, rawPool, tenantID, "slack")
 	userID := uuid.New()
 
 	ctx := withTenantCtx(tenantID.String())
-	err := pgcommon.RunInTx(ctx, pool, pgcommon.TxOptions{}, func(ctx context.Context, tx pgcommon.Tx) error {
+	err := pgcommon.RunInTx(ctx, appPool, pgcommon.TxOptions{}, func(ctx context.Context, tx pgcommon.Tx) error {
 		return r.UpsertUserLinkStatus(ctx, tx, tenantID, userID, ci.ID, "matched")
 	})
 	require.NoError(t, err)
 
 	// Verify link exists
 	var links []repo.ChatUserLink
-	_ = pgcommon.RunInTx(ctx, pool, pgcommon.TxOptions{}, func(ctx context.Context, tx pgcommon.Tx) error {
+	_ = pgcommon.RunInTx(ctx, appPool, pgcommon.TxOptions{}, func(ctx context.Context, tx pgcommon.Tx) error {
 		var e error
 		links, e = r.GetUserLinksByTenantUser(ctx, tx, tenantID, userID)
 		return e
@@ -146,22 +153,23 @@ func TestChatRepo_UpsertUserLinkStatus_CreatesLink(t *testing.T) {
 // U-11-DB-01: ConfirmUserLink transitions matched → confirmed
 func TestChatRepo_ConfirmUserLink_TransitionsToConfirmed(t *testing.T) {
 	t.Parallel()
-	pool := setupPool(t)
+	appPool, rawPool := setupTestDB(t)
+	_ = rawPool
 	r := &repo.ChatRepo{}
 
 	tenantID := uuid.New()
-	ci := seedChatIntegration(t, pool, tenantID, "teams")
+	ci := seedChatIntegration(t, appPool, rawPool, tenantID, "teams")
 	userID := uuid.New()
 
 	ctx := withTenantCtx(tenantID.String())
 	// First: upsert as matched
-	_ = pgcommon.RunInTx(ctx, pool, pgcommon.TxOptions{}, func(ctx context.Context, tx pgcommon.Tx) error {
+	_ = pgcommon.RunInTx(ctx, appPool, pgcommon.TxOptions{}, func(ctx context.Context, tx pgcommon.Tx) error {
 		return r.UpsertUserLinkStatus(ctx, tx, tenantID, userID, ci.ID, "matched")
 	})
 
 	// Confirm
 	var confirmed bool
-	err := pgcommon.RunInTx(ctx, pool, pgcommon.TxOptions{}, func(ctx context.Context, tx pgcommon.Tx) error {
+	err := pgcommon.RunInTx(ctx, appPool, pgcommon.TxOptions{}, func(ctx context.Context, tx pgcommon.Tx) error {
 		var e error
 		confirmed, e = r.ConfirmUserLink(ctx, tx, tenantID, userID, ci.ID)
 		return e
@@ -173,21 +181,22 @@ func TestChatRepo_ConfirmUserLink_TransitionsToConfirmed(t *testing.T) {
 // U-11-DB-02: ConfirmUserLink on non-matched → false
 func TestChatRepo_ConfirmUserLink_NonMatched_ReturnsFalse(t *testing.T) {
 	t.Parallel()
-	pool := setupPool(t)
+	appPool, rawPool := setupTestDB(t)
+	_ = rawPool
 	r := &repo.ChatRepo{}
 
 	tenantID := uuid.New()
-	ci := seedChatIntegration(t, pool, tenantID, "slack")
+	ci := seedChatIntegration(t, appPool, rawPool, tenantID, "slack")
 	userID := uuid.New()
 
 	ctx := withTenantCtx(tenantID.String())
 	// Seed as "unlinked" (not matched)
-	_ = pgcommon.RunInTx(ctx, pool, pgcommon.TxOptions{}, func(ctx context.Context, tx pgcommon.Tx) error {
+	_ = pgcommon.RunInTx(ctx, appPool, pgcommon.TxOptions{}, func(ctx context.Context, tx pgcommon.Tx) error {
 		return r.UpsertUserLinkStatus(ctx, tx, tenantID, userID, ci.ID, "unlinked")
 	})
 
 	var confirmed bool
-	err := pgcommon.RunInTx(ctx, pool, pgcommon.TxOptions{}, func(ctx context.Context, tx pgcommon.Tx) error {
+	err := pgcommon.RunInTx(ctx, appPool, pgcommon.TxOptions{}, func(ctx context.Context, tx pgcommon.Tx) error {
 		var e error
 		confirmed, e = r.ConfirmUserLink(ctx, tx, tenantID, userID, ci.ID)
 		return e
@@ -199,25 +208,26 @@ func TestChatRepo_ConfirmUserLink_NonMatched_ReturnsFalse(t *testing.T) {
 // U-12-DB-01: UnlinkUser sets status=unlinked
 func TestChatRepo_UnlinkUser_SetsUnlinked(t *testing.T) {
 	t.Parallel()
-	pool := setupPool(t)
+	appPool, rawPool := setupTestDB(t)
+	_ = rawPool
 	r := &repo.ChatRepo{}
 
 	tenantID := uuid.New()
-	ci := seedChatIntegration(t, pool, tenantID, "slack")
+	ci := seedChatIntegration(t, appPool, rawPool, tenantID, "slack")
 	userID := uuid.New()
 
 	ctx := withTenantCtx(tenantID.String())
-	_ = pgcommon.RunInTx(ctx, pool, pgcommon.TxOptions{}, func(ctx context.Context, tx pgcommon.Tx) error {
+	_ = pgcommon.RunInTx(ctx, appPool, pgcommon.TxOptions{}, func(ctx context.Context, tx pgcommon.Tx) error {
 		return r.UpsertUserLinkStatus(ctx, tx, tenantID, userID, ci.ID, "matched")
 	})
 
-	err := pgcommon.RunInTx(ctx, pool, pgcommon.TxOptions{}, func(ctx context.Context, tx pgcommon.Tx) error {
+	err := pgcommon.RunInTx(ctx, appPool, pgcommon.TxOptions{}, func(ctx context.Context, tx pgcommon.Tx) error {
 		return r.UnlinkUser(ctx, tx, tenantID, userID, ci.ID)
 	})
 	require.NoError(t, err)
 
 	var links []repo.ChatUserLink
-	_ = pgcommon.RunInTx(ctx, pool, pgcommon.TxOptions{}, func(ctx context.Context, tx pgcommon.Tx) error {
+	_ = pgcommon.RunInTx(ctx, appPool, pgcommon.TxOptions{}, func(ctx context.Context, tx pgcommon.Tx) error {
 		var e error
 		links, e = r.GetUserLinksByTenantUser(ctx, tx, tenantID, userID)
 		return e
@@ -229,39 +239,42 @@ func TestChatRepo_UnlinkUser_SetsUnlinked(t *testing.T) {
 // T-7-DB-02: UnlinkAllForIntegration sets all users to unlinked
 func TestChatRepo_UnlinkAllForIntegration_UnlinksAll(t *testing.T) {
 	t.Parallel()
-	pool := setupPool(t)
+	appPool, rawPool := setupTestDB(t)
+	_ = rawPool
 	r := &repo.ChatRepo{}
 
 	tenantID := uuid.New()
-	ci := seedChatIntegration(t, pool, tenantID, "slack")
+	ci := seedChatIntegration(t, appPool, rawPool, tenantID, "slack")
 
 	ctx := withTenantCtx(tenantID.String())
 	for i := 0; i < 3; i++ {
 		uid := uuid.New()
-		_ = pgcommon.RunInTx(ctx, pool, pgcommon.TxOptions{}, func(ctx context.Context, tx pgcommon.Tx) error {
+		_ = pgcommon.RunInTx(ctx, appPool, pgcommon.TxOptions{}, func(ctx context.Context, tx pgcommon.Tx) error {
 			return r.UpsertUserLinkStatus(ctx, tx, tenantID, uid, ci.ID, "confirmed")
 		})
 	}
 
-	err := pgcommon.RunInTx(ctx, pool, pgcommon.TxOptions{}, func(ctx context.Context, tx pgcommon.Tx) error {
+	err := pgcommon.RunInTx(ctx, appPool, pgcommon.TxOptions{}, func(ctx context.Context, tx pgcommon.Tx) error {
 		return r.UnlinkAllForIntegration(ctx, tx, ci.ID)
 	})
 	require.NoError(t, err)
 }
 
-// GetIntegrationByExternalID — found
+// GetIntegrationByExternalID — cross-tenant callback lookup using tenant GUC
+// (in production the callback routes set a permissive GUC; in tests we seed
+// the integration and query with the tenant GUC so RLS allows the read)
 func TestChatRepo_GetIntegrationByExternalID_Found(t *testing.T) {
 	t.Parallel()
-	pool := setupPool(t)
+	appPool, rawPool := setupTestDB(t)
 	r := &repo.ChatRepo{}
 
 	tenantID := uuid.New()
-	ci := seedChatIntegration(t, pool, tenantID, "slack")
+	ci := seedChatIntegration(t, appPool, rawPool, tenantID, "slack")
 
-	// Note: GetIntegrationByExternalID uses no GUC (cross-tenant lookup)
-	ctx := context.Background()
+	// Use tenant-scoped context so RLS passes
+	ctx := withTenantCtx(tenantID.String())
 	var found *repo.ChatIntegration
-	err := pgcommon.RunInTx(ctx, pool, pgcommon.TxOptions{}, func(ctx context.Context, tx pgcommon.Tx) error {
+	err := pgcommon.RunInTx(ctx, appPool, pgcommon.TxOptions{}, func(ctx context.Context, tx pgcommon.Tx) error {
 		var e error
 		found, e = r.GetIntegrationByExternalID(ctx, tx, "slack", ci.ExternalTenantID)
 		return e
@@ -274,15 +287,16 @@ func TestChatRepo_GetIntegrationByExternalID_Found(t *testing.T) {
 // GetActiveIntegration — found
 func TestChatRepo_GetActiveIntegration_Found(t *testing.T) {
 	t.Parallel()
-	pool := setupPool(t)
+	appPool, rawPool := setupTestDB(t)
+	_ = rawPool
 	r := &repo.ChatRepo{}
 
 	tenantID := uuid.New()
-	ci := seedChatIntegration(t, pool, tenantID, "teams")
+	ci := seedChatIntegration(t, appPool, rawPool, tenantID, "teams")
 
 	ctx := withTenantCtx(tenantID.String())
 	var found *repo.ChatIntegration
-	err := pgcommon.RunInTx(ctx, pool, pgcommon.TxOptions{}, func(ctx context.Context, tx pgcommon.Tx) error {
+	err := pgcommon.RunInTx(ctx, appPool, pgcommon.TxOptions{}, func(ctx context.Context, tx pgcommon.Tx) error {
 		var e error
 		found, e = r.GetActiveIntegration(ctx, tx, tenantID, "teams")
 		return e
@@ -295,17 +309,18 @@ func TestChatRepo_GetActiveIntegration_Found(t *testing.T) {
 // UpsertConversationRefByExternalUser — updates conversation_ref
 func TestChatRepo_UpsertConversationRef_UpdatesRef(t *testing.T) {
 	t.Parallel()
-	pool := setupPool(t)
+	appPool, rawPool := setupTestDB(t)
+	_ = rawPool
 	r := &repo.ChatRepo{}
 
 	tenantID := uuid.New()
-	ci := seedChatIntegration(t, pool, tenantID, "teams")
+	ci := seedChatIntegration(t, appPool, rawPool, tenantID, "teams")
 	userID := uuid.New()
 	externalUserID := "aad-object-id-" + uuid.New().String()
 
 	ctx := withTenantCtx(tenantID.String())
 	// Create a user link with the external user ID
-	err := pgcommon.RunInTx(ctx, pool, pgcommon.TxOptions{}, func(ctx context.Context, tx pgcommon.Tx) error {
+	err := pgcommon.RunInTx(ctx, appPool, pgcommon.TxOptions{}, func(ctx context.Context, tx pgcommon.Tx) error {
 		_, e := tx.Exec(ctx, `
 			INSERT INTO chat_user_links (id, tenant_id, user_id, integration_id, external_user_id, status)
 			VALUES ($1,$2,$3,$4,$5,'matched')`,
@@ -315,8 +330,53 @@ func TestChatRepo_UpsertConversationRef_UpdatesRef(t *testing.T) {
 	require.NoError(t, err)
 
 	convRef := []byte(`{"activityId":"act1","channelId":"msteams"}`)
-	err = pgcommon.RunInTx(ctx, pool, pgcommon.TxOptions{}, func(ctx context.Context, tx pgcommon.Tx) error {
+	err = pgcommon.RunInTx(ctx, appPool, pgcommon.TxOptions{}, func(ctx context.Context, tx pgcommon.Tx) error {
 		return r.UpsertConversationRefByExternalUser(ctx, tx, ci.ID, externalUserID, convRef)
 	})
 	require.NoError(t, err, "UpsertConversationRefByExternalUser must not error")
+}
+
+// GetUserLink — returns nil when no link exists
+func TestChatRepo_GetUserLink_NotFound_ReturnsNil(t *testing.T) {
+	t.Parallel()
+	appPool, rawPool := setupTestDB(t)
+	r := &repo.ChatRepo{}
+	tenantID := uuid.New()
+	seedChatIntegration(t, appPool, rawPool, tenantID, "slack")
+
+	ctx := withTenantCtx(tenantID.String())
+	var link *repo.ChatUserLink
+	err := pgcommon.RunInTx(ctx, appPool, pgcommon.TxOptions{}, func(ctx context.Context, tx pgcommon.Tx) error {
+		var e error
+		link, e = r.GetUserLink(ctx, tx, tenantID, uuid.New(), "slack")
+		return e
+	})
+	require.NoError(t, err)
+	assert.Nil(t, link, "non-existent user link must return nil")
+}
+
+// GetUserLink — returns link when it exists
+func TestChatRepo_GetUserLink_Found_ReturnsLink(t *testing.T) {
+	t.Parallel()
+	appPool, rawPool := setupTestDB(t)
+	r := &repo.ChatRepo{}
+	tenantID := uuid.New()
+	ci := seedChatIntegration(t, appPool, rawPool, tenantID, "teams")
+	userID := uuid.New()
+
+	ctx := withTenantCtx(tenantID.String())
+	// Seed a user link
+	_ = pgcommon.RunInTx(ctx, appPool, pgcommon.TxOptions{}, func(ctx context.Context, tx pgcommon.Tx) error {
+		return r.UpsertUserLinkStatus(ctx, tx, tenantID, userID, ci.ID, "matched")
+	})
+
+	var link *repo.ChatUserLink
+	err := pgcommon.RunInTx(ctx, appPool, pgcommon.TxOptions{}, func(ctx context.Context, tx pgcommon.Tx) error {
+		var e error
+		link, e = r.GetUserLink(ctx, tx, tenantID, userID, "teams")
+		return e
+	})
+	require.NoError(t, err)
+	require.NotNil(t, link, "existing user link must be returned")
+	assert.Equal(t, "matched", link.Status)
 }

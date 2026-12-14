@@ -44,7 +44,7 @@ func (r *PushDeviceRepo) Register(
 	const sql = `
 INSERT INTO push_devices (id, tenant_id, user_id, platform, fcm_token, device_label, app_version)
 VALUES ($1, $2, $3, $4, $5, $6, $7)
-ON CONFLICT ON CONSTRAINT uq_push_token_active
+ON CONFLICT (fcm_token) WHERE deactivated_at IS NULL
 DO UPDATE SET
     tenant_id      = EXCLUDED.tenant_id,
     user_id        = EXCLUDED.user_id,

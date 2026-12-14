@@ -48,7 +48,7 @@
 // receive the correct labels without each call site setting them.
 //
 //	Injected const labels:
-//	    domain="notification"            Tier 1 required
+//	    domain="notifications"            Tier 1 required
 //	    service="api"                    Tier 1, 2 required
 //	    environment=<ENVIRONMENT value>  Tier 1, 2 required
 //
@@ -108,9 +108,9 @@ import "github.com/prometheus/client_golang/prometheus"
 // ─────────────────────────────────────────────────────────────────────────────
 func LabeledRegisterer(base prometheus.Registerer, env string) prometheus.Registerer {
 	return prometheus.WrapRegistererWith(prometheus.Labels{
-		"domain":      "notification", // platform domain — Tier 1 required label
-		"service":     "api",          // service within domain — Tier 1, 2 required label
-		"environment": env,            // deployment environment — Tier 1, 2 required label
+		"domain":      "notifications", // platform domain — Tier 1 required label
+		"service":     "api",           // service within domain — Tier 1, 2 required label
+		"environment": env,             // deployment environment — Tier 1, 2 required label
 	}, base)
 }
 

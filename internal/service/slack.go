@@ -31,10 +31,19 @@ const (
 	slackStateKeyPrefix = "slack:state:"
 	slackStateTTL       = 10 * time.Minute
 	slackOAuthURL       = "https://slack.com/oauth/v2/authorize"
-	slackTokenURL       = "https://slack.com/api/oauth.v2.access"
-	slackRevokeURL      = "https://slack.com/api/auth.revoke"
-	slackScopes         = "chat:write im:write users:read users:read.email channels:read groups:read"
 )
+
+// SlackRevokeURL is the Slack bot token revoke endpoint. Exported as a var so
+// integration tests can override it with a mock HTTP server.
+var SlackRevokeURL = "https://slack.com/api/auth.revoke"
+
+const (
+	slackScopes = "chat:write im:write users:read users:read.email channels:read groups:read"
+)
+
+// SlackTokenURL is the Slack OAuth token exchange endpoint. Exported as a var
+// so integration tests can override it with a mock HTTP server.
+var SlackTokenURL = "https://slack.com/api/oauth.v2.access" // nolint:gochecknoglobals
 
 // SlackService manages the Slack OAuth install flow, token storage in OpenBao,
 // and revocation handling.
@@ -325,7 +334,7 @@ func slackOAuthAccess(clientID, clientSecret, code, redirectURI string) (*slackA
 	form.Set("code", code)
 	form.Set("redirect_uri", redirectURI)
 
-	req, _ := http.NewRequest(http.MethodPost, slackTokenURL, bytes.NewBufferString(form.Encode()))
+	req, _ := http.NewRequest(http.MethodPost, SlackTokenURL, bytes.NewBufferString(form.Encode()))
 	req.SetBasicAuth(clientID, clientSecret)
 	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 
@@ -350,7 +359,7 @@ func slackOAuthAccess(clientID, clientSecret, code, redirectURI string) (*slackA
 func slackAuthRevoke(token string) error {
 	form := url.Values{}
 	form.Set("token", token)
-	req, err := http.NewRequest(http.MethodPost, slackRevokeURL, strings.NewReader(form.Encode()))
+	req, err := http.NewRequest(http.MethodPost, SlackRevokeURL, strings.NewReader(form.Encode()))
 	if err != nil {
 		return err
 	}

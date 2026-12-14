@@ -58,7 +58,7 @@ func main() {
 	// Enterprise Platform Observability Standard: const labels injected centrally
 	// (Standard Rule 8) via prometheus.WrapRegistererWith so that EVERY metric
 	// registered through labeledReg automatically carries the required labels:
-	//   domain="notification"   — Tier 1 required
+	//   domain="notifications"   — Tier 1 required
 	//   service="api"           — Tier 1, 2 required
 	//   environment=<env>       — Tier 1, 2 required
 	//
@@ -189,7 +189,7 @@ func main() {
 	gincfg := gincommon.Config{
 		Logger:      log,
 		ServiceName: "notification-api",
-		Domain:      "notification",
+		Domain:      "notifications",
 		Environment: cfg.Environment,
 	}
 

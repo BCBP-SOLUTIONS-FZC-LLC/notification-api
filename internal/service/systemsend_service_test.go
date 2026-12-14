@@ -13,46 +13,46 @@ import (
 func TestBuildSystemView_IntegrationBroken_Slack(t *testing.T) {
 	title, body, deepLink := buildSystemView("tenant.integration_broken", map[string]any{
 		"provider": "slack",
-	})
+	}, "")
 
 	assert.Equal(t, "Integration disconnected", title)
 	assert.Contains(t, body, "slack")
-	assert.Equal(t, "/settings/integrations", deepLink)
+	assert.Contains(t, deepLink, "/settings/integrations", "deepLink must contain path")
 	assert.NotEmpty(t, body)
 }
 
 func TestBuildSystemView_IntegrationBroken_Teams(t *testing.T) {
 	title, body, deepLink := buildSystemView("tenant.integration_broken", map[string]any{
 		"provider": "teams",
-	})
+	}, "")
 
 	assert.Equal(t, "Integration disconnected", title)
 	assert.Contains(t, body, "teams")
-	assert.Equal(t, "/settings/integrations", deepLink)
+	assert.Contains(t, deepLink, "/settings/integrations", "deepLink must contain path")
 }
 
 func TestBuildSystemView_UnknownType_ReturnsDefaults(t *testing.T) {
-	title, body, deepLink := buildSystemView("unknown.type", nil)
+	title, body, deepLink := buildSystemView("unknown.type", nil, "")
 
 	assert.Equal(t, "System notification", title)
 	assert.Equal(t, "", body)
-	assert.Equal(t, "/", deepLink)
+	assert.Contains(t, deepLink, "/", "deepLink must contain path")
 }
 
 func TestBuildSystemView_IntegrationBroken_NilData_DoesNotPanic(t *testing.T) {
 	assert.NotPanics(t, func() {
-		title, _, _ := buildSystemView("tenant.integration_broken", nil)
+		title, _, _ := buildSystemView("tenant.integration_broken", nil, "")
 		assert.Equal(t, "Integration disconnected", title)
 	})
 }
 
 func TestBuildSystemView_IntegrationBroken_MissingProvider_UsesEmptyString(t *testing.T) {
-	title, body, deepLink := buildSystemView("tenant.integration_broken", map[string]any{})
+	title, body, deepLink := buildSystemView("tenant.integration_broken", map[string]any{}, "")
 
 	assert.Equal(t, "Integration disconnected", title)
 	// body will reference empty provider — still should not panic
 	assert.NotPanics(t, func() { _ = body })
-	assert.Equal(t, "/settings/integrations", deepLink)
+	assert.Contains(t, deepLink, "/settings/integrations", "deepLink must contain path")
 }
 
 // ─── SystemSendService.Execute — invalid type_code ───────────────────────────

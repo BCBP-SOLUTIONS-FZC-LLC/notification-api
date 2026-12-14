@@ -2,6 +2,7 @@ package service
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"time"
 
@@ -34,6 +35,15 @@ type SystemSendService struct {
 	inboxRepo  *repo.InboxRepo
 	outboxRepo *repo.OutboxRepo
 	unread     valkey.UnreadStore
+	appBaseURL string
+}
+
+// SetAppBaseURL sets the base URL used to construct deep links in system-send
+// notifications (e.g. https://app.bcbpsolutions.com). If not set, falls back
+// to https://app.bcbpsolutions.com.
+func (s *SystemSendService) SetAppBaseURL(url string) *SystemSendService {
+	s.appBaseURL = url
+	return s
 }
 
 // NewSystemSendService wires up a SystemSendService.
@@ -71,7 +81,7 @@ func (s *SystemSendService) Execute(ctx context.Context, req SystemSendRequest) 
 			[]byte(sourceEventID.String()+":"+userID.String()+":"+req.TypeCode))
 
 		now := time.Now().UTC()
-		title, body, deepLink := buildSystemView(req.TypeCode, req.Data)
+		title, body, deepLink := buildSystemView(req.TypeCode, req.Data, s.appBaseURL)
 
 		wrote, err := s.writeRecipient(ctx, tenantIDStr, req.TenantID, userID,
 			notifID, sourceEventID, req.TypeCode, title, body, deepLink, now)
@@ -100,7 +110,7 @@ INSERT INTO notifications
     (id, tenant_id, user_id, type_code, urgency, source_event_id,
      collapse_key, title, body, deep_link, subject_ref, created_at)
 VALUES ($1,$2,$3,$4,'normal',$5,$6,$7,$8,$9,'{}',$10)
-ON CONFLICT ON CONSTRAINT uq_notifications_event DO NOTHING
+ON CONFLICT (source_event_id, user_id, type_code, created_at) DO NOTHING
 RETURNING id
 `
 	var inserted bool
@@ -108,14 +118,16 @@ RETURNING id
 	gucCtx := pgcommon.WithGUCSet(ctx, pgcomdomain.GUCSet{TenantID: tenantIDStr, UserID: userID.String()})
 	err := pgcommon.RunInTx(gucCtx, s.pool, pgx.TxOptions{}, func(ctx context.Context, tx pgx.Tx) error {
 		var scanID uuid.UUID
-		err := tx.QueryRow(ctx, insertSQL,
+		scanErr := tx.QueryRow(ctx, insertSQL,
 			notifID, tenantID, userID, typeCode, sourceEventID,
 			typeCode, title, body, deepLink, now,
 		).Scan(&scanID)
-		if err != nil {
-			// pgcommon.ErrNoRows is returned when ON CONFLICT DO NOTHING fires.
-			// That is correct idempotent behaviour; treat as 0 rows inserted.
+		if errors.Is(scanErr, pgcommon.ErrNoRows) {
+			// ON CONFLICT DO NOTHING: idempotent — not inserted, not an error.
 			return nil
+		}
+		if scanErr != nil {
+			return scanErr // real error — must propagate
 		}
 		inserted = true
 
@@ -143,17 +155,21 @@ RETURNING id
 	return inserted, err
 }
 
-func buildSystemView(typeCode string, data map[string]any) (title, body, deepLink string) {
+func buildSystemView(typeCode string, data map[string]any, appBaseURL string) (title, body, deepLink string) {
+	base := appBaseURL
+	if base == "" {
+		base = "https://app.bcbpsolutions.com" // fallback for tests / local dev
+	}
 	switch typeCode {
 	case "tenant.integration_broken":
 		provider, _ := data["provider"].(string)
 		title = "Integration disconnected"
 		body = fmt.Sprintf("Your %s integration has been disconnected. Please reinstall it in Settings.", provider)
-		deepLink = "/settings/integrations"
+		deepLink = base + "/settings/integrations"
 	default:
 		title = "System notification"
 		body = ""
-		deepLink = "/"
+		deepLink = base + "/"
 	}
 	return
 }

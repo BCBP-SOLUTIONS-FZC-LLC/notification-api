@@ -13,7 +13,7 @@
 
 service:
   name: api
-  domain: notification
+  domain: notifications
   environment_var: ENVIRONMENT
 
 # ─────────────────────────────────────────────────────────────────────────────

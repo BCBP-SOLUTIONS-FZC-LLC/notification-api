@@ -203,7 +203,7 @@ func (r *ChatRepo) UpsertUserLinkStatus(ctx context.Context, tx pgcommon.Tx, ten
 	const sql = `
 INSERT INTO chat_user_links (id, tenant_id, user_id, integration_id, external_user_id, status)
 VALUES ($1,$2,$3,$4,'',$5)
-ON CONFLICT ON CONSTRAINT uq_chat_user
+ON CONFLICT (integration_id, user_id)
 DO UPDATE SET status = EXCLUDED.status
 `
 	_, err := tx.Exec(ctx, sql, uuid.New(), tenantID, userID, integrationID, status)

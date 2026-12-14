@@ -1,0 +1,18 @@
+{{- if .Values.dashboard.enabled }}
+# §11.5 "Notification / API" dashboard loaded by Grafana's sidecar.
+# files/dashboard-notification-api.json is a byte copy of
+# deploy/monitoring/dashboards/notification-api.json.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ include "notification-api.fullname" . }}-dashboard
+  namespace: {{ .Values.dashboard.namespace | default .Release.Namespace }}
+  labels:
+    {{- include "notification-api.labels" . | nindent 4 }}
+    grafana_dashboard: "1"
+  annotations:
+    grafana_folder: Notification
+data:
+  notification-api.json: |-
+    {{- .Files.Get "files/dashboard-notification-api.json" | nindent 4 }}
+{{- end }}

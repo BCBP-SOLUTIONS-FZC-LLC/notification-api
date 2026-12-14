@@ -1,0 +1,20 @@
+# Dev — secrets come from OpenBao path notification/dev/api.
+env:
+  ENVIRONMENT: development
+  VALKEY_ADDR: valkey.valkey.svc.cluster.local:6379
+  OPENBAO_ADDR: http://openbao.platform.svc.cluster.local:8200
+  APP_BASE_URL: https://app.dev.bcbpsolutions.com
+  OTEL_TRACES_SAMPLER_ARG: "1"
+replicaCount: 1
+autoscaling:
+  enabled: false
+podDisruptionBudget:
+  minAvailable: 0
+topologySpread:
+  enabled: false
+externalSecret:
+  secretPath: notification/dev/api
+gateway:
+  hostnames: [api.dev.bcbpsolutions.com]
+  user:
+    corsOrigins: [https://app.dev.bcbpsolutions.com]

@@ -1,0 +1,34 @@
+# Terraform snippet: notification-api has NO IRSA role (see README.md).
+#
+# If AWS access is added in a future LLD revision, create a trust policy here
+# scoped to system:serviceaccount:notification:notification-api and attach a
+# new permission policy derived from policy.json.
+#
+# Schema: same pattern as commercial-billing's policy.tf.example but with
+# notification-api's ServiceAccount and namespace.
+
+# Example trust policy structure (not currently needed):
+#
+# data "aws_iam_policy_document" "notification_api_trust" {
+#   statement {
+#     actions = ["sts:AssumeRoleWithWebIdentity"]
+#     principals {
+#       type        = "Federated"
+#       identifiers = [aws_iam_openid_connect_provider.eks.arn]
+#     }
+#     condition {
+#       test     = "StringEquals"
+#       variable = "${replace(aws_iam_openid_connect_provider.eks.url, "https://", "")}:sub"
+#       values   = ["system:serviceaccount:notification:notification-api"]
+#     }
+#     condition {
+#       test     = "StringEquals"
+#       variable = "${replace(aws_iam_openid_connect_provider.eks.url, "https://", "")}:aud"
+#       values   = ["sts.amazonaws.com"]
+#     }
+#   }
+# }
+#
+# Then add serviceAccount.annotations in deploy/helm/values-staging.yaml and
+# values-prod.yaml, and update the chart validation in _helpers.tpl to require
+# the IRSA ARN for staging/prod.

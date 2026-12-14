@@ -1,0 +1,146 @@
+# Prometheus alerting rules for notification-api (LLD §11.5), routed to
+# Notification on-call (Notification Team).
+#
+# This file is the source of truth: the Helm chart renders it verbatim as a
+# PrometheusRule (deploy/helm/templates/prometheusrule.yaml reads the copy in
+# deploy/helm/files/, which the CI keeps identical). Every alert carries a
+# runbook_url pointing at docs/runbooks/.
+#
+# Metric tiers (Enterprise Platform Observability Standard, §11.2):
+#   platform_*            Tier 1: HTTP, outbox — registered by platform-gincommon/v2
+#   notifications_*       Tier 2: deliveries, RLS — registered by notification-common/pkg/notifmetrics
+#   notification_api_*    Tier 3: API-specific counters — registered by internal/metrics
+groups:
+  - name: notification_api.availability
+    rules:
+      - alert: NotificationAPIHighErrorRate
+        expr: |
+          (
+            sum(rate(platform_http_requests_total{service="notification-api",status=~"5.."}[5m]))
+            / sum(rate(platform_http_requests_total{service="notification-api"}[5m]))
+          ) > 0.01
+        for: 5m
+        labels:
+          severity: page
+          team: notification
+          service: notification-api
+        annotations:
+          summary: "notification-api HTTP 5xx error rate > 1%"
+          description: >-
+            {{ "{{ $value | humanizePercentage }}" }} of requests returning 5xx over the last 5 m.
+            Check the OTel traces and pod logs for root cause.
+          runbook_url: https://github.com/BCBP-SOLUTIONS-FZC-LLC/notification-api/blob/main/docs/runbooks/high-error-rate.md
+
+      - alert: NotificationAPIHighLatency
+        expr: |
+          histogram_quantile(0.99,
+            sum(rate(platform_http_request_duration_seconds_bucket{service="notification-api"}[5m])) by (le)
+          ) > 0.5
+        for: 5m
+        labels:
+          severity: warning
+          team: notification
+          service: notification-api
+        annotations:
+          summary: "notification-api p99 latency > 500 ms"
+          description: >-
+            p99 HTTP latency is {{ "{{ $value | humanizeDuration }}" }}.
+            SLO path: U-1 inbox list ≤ 100 ms, U-3 unread count ≤ 30 ms (§5.4).
+          runbook_url: https://github.com/BCBP-SOLUTIONS-FZC-LLC/notification-api/blob/main/docs/runbooks/high-latency.md
+
+  - name: notification_api.callbacks
+    rules:
+      - alert: NotificationAPISlackCallbackErrors
+        expr: |
+          increase(notification_api_callback_total{service="notification-api",provider="slack",outcome="error"}[15m]) > 5
+        for: 5m
+        labels:
+          severity: warning
+          team: notification
+          service: notification-api
+        annotations:
+          summary: "Slack Events API callback errors spiking"
+          description: >-
+            {{ "{{ $value }}" }} Slack callback errors in the last 15 m (CB-1).
+            Check SLACK_SIGNING_SECRET and the Slack platform status page.
+          runbook_url: https://github.com/BCBP-SOLUTIONS-FZC-LLC/notification-api/blob/main/docs/runbooks/slack-callback-errors.md
+
+      - alert: NotificationAPITeamsCallbackErrors
+        expr: |
+          increase(notification_api_callback_total{service="notification-api",provider="teams",outcome="error"}[15m]) > 5
+        for: 5m
+        labels:
+          severity: warning
+          team: notification
+          service: notification-api
+        annotations:
+          summary: "Teams Bot Framework callback errors spiking"
+          description: >-
+            {{ "{{ $value }}" }} Teams callback errors in the last 15 m (CB-2).
+            Check the Bot Framework JWT validator and TEAMS_BOT_APP_ID.
+          runbook_url: https://github.com/BCBP-SOLUTIONS-FZC-LLC/notification-api/blob/main/docs/runbooks/teams-callback-errors.md
+
+  - name: notification_api.data_integrity
+    rules:
+      - alert: NotificationAPIRLSViolations
+        expr: |
+          increase(notifications_rls_violations_total{service="notification-api"}[5m]) > 0
+        labels:
+          severity: page
+          team: notification
+          service: notification-api
+        annotations:
+          summary: "RLS violation detected in notification-api (RLS-1)"
+          description: >-
+            A query returned rows from a different tenant — tenant isolation may be broken.
+            Raise SEV-1 immediately (§10.2, RLS-1–RLS-3).
+          runbook_url: https://github.com/BCBP-SOLUTIONS-FZC-LLC/notification-api/blob/main/docs/runbooks/rls-violations.md
+
+      - alert: NotificationAPIAuditLogFailures
+        expr: |
+          increase(notification_api_audit_log_failures_total{service="notification-api"}[15m]) > 10
+        for: 5m
+        labels:
+          severity: warning
+          team: notification
+          service: notification-api
+        annotations:
+          summary: "Audit log best-effort write failures rising"
+          description: >-
+            {{ "{{ $value }}" }} audit log call failures in 15 m (AL-5, O-3 and T-2).
+            Audit writes are best-effort and do not block the caller, but persistent
+            failures indicate the Audit Log service is unreachable.
+          runbook_url: https://github.com/BCBP-SOLUTIONS-FZC-LLC/notification-api/blob/main/docs/runbooks/audit-log-failures.md
+
+  - name: notification_api.integrations
+    rules:
+      - alert: NotificationAPISlackInstallFailed
+        expr: |
+          increase(notification_api_slack_install_total{service="notification-api",outcome="failed"}[30m]) > 3
+        for: 5m
+        labels:
+          severity: warning
+          team: notification
+          service: notification-api
+        annotations:
+          summary: "Slack OAuth install failures"
+          description: >-
+            {{ "{{ $value }}" }} Slack install callback failures in 30 m (T-5).
+            Check SLACK_CLIENT_ID, SLACK_CLIENT_SECRET, OpenBao connectivity and
+            the Slack API status page.
+          runbook_url: https://github.com/BCBP-SOLUTIONS-FZC-LLC/notification-api/blob/main/docs/runbooks/slack-install-failures.md
+
+      - alert: NotificationAPITeamsInstallFailed
+        expr: |
+          increase(notification_api_teams_install_total{service="notification-api",outcome="failed"}[30m]) > 3
+        for: 5m
+        labels:
+          severity: warning
+          team: notification
+          service: notification-api
+        annotations:
+          summary: "Teams admin-consent install failures"
+          description: >-
+            {{ "{{ $value }}" }} Teams consent callback failures in 30 m (T-9).
+            Check TEAMS_BOT_APP_ID and Microsoft Entra admin consent configuration.
+          runbook_url: https://github.com/BCBP-SOLUTIONS-FZC-LLC/notification-api/blob/main/docs/runbooks/teams-install-failures.md

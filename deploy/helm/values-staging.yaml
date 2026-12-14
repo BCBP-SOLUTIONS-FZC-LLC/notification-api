@@ -1,0 +1,16 @@
+# Staging. Account-specific values are not kept here: the deploy pipeline sets
+# VALKEY_ADDR, OPENBAO_ADDR, networkPolicy.postgresCIDRs and
+# NOTIFICATION_SCHEMA_MIN_VERSION from the GitHub environment's variables.
+# The chart refuses to render staging without postgresCIDRs.
+env:
+  ENVIRONMENT: staging
+  APP_BASE_URL: https://app.staging.bcbpsolutions.com
+  VALKEY_ADDR: ""
+  OPENBAO_ADDR: ""
+  NOTIFICATION_SCHEMA_MIN_VERSION: ""
+externalSecret:
+  secretPath: notification/staging/api
+gateway:
+  hostnames: [api.staging.bcbpsolutions.com]
+  user:
+    corsOrigins: [https://app.staging.bcbpsolutions.com]

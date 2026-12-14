@@ -1,0 +1,41 @@
+# Recording rules for notification-api (§11.1). Pre-compute the most
+# queried expressions so dashboard panels and SLO alerts stay fast.
+groups:
+  - name: notification_api.recording
+    interval: 30s
+    rules:
+      # HTTP request rate and error rate.
+      - record: job:notification_api_request_rate5m:sum
+        expr: |
+          sum(rate(platform_http_requests_total{service="notification-api"}[5m]))
+
+      - record: job:notification_api_error_rate5m:sum
+        expr: |
+          sum(rate(platform_http_requests_total{service="notification-api",status=~"5.."}[5m]))
+
+      - record: job:notification_api_error_ratio5m
+        expr: |
+          job:notification_api_error_rate5m:sum
+          / job:notification_api_request_rate5m:sum
+
+      # p99 latency.
+      - record: job:notification_api_latency_p99_5m
+        expr: |
+          histogram_quantile(0.99,
+            sum(rate(platform_http_request_duration_seconds_bucket{service="notification-api"}[5m])) by (le)
+          )
+
+      # Valkey unread-count cache hit rate (§6, U-3).
+      - record: job:notification_api_cache_hit_rate5m
+        expr: |
+          sum(rate(notification_api_unread_cache_hits_total{service="notification-api"}[5m]))
+          / sum(rate(notification_api_unread_cache_lookups_total{service="notification-api"}[5m]))
+
+      # Integration install rates.
+      - record: job:notification_api_slack_install_success_rate5m
+        expr: |
+          sum(rate(notification_api_slack_install_total{service="notification-api",outcome="success"}[5m]))
+
+      - record: job:notification_api_teams_install_success_rate5m
+        expr: |
+          sum(rate(notification_api_teams_install_total{service="notification-api",outcome="success"}[5m]))

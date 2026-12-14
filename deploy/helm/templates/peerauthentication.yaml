@@ -1,0 +1,24 @@
+{{- if .Values.istio.peerAuthentication.enabled }}
+# §10.2: mTLS STRICT on all ports. The metrics port alone is PERMISSIVE when
+# scrapeMode is plaintext (Prometheus outside the mesh). A plaintext request
+# carries no X-Forwarded-Client-Cert element, so the AuthorizationPolicy's
+# principal match is the enforcement gate for the application routes.
+apiVersion: security.istio.io/v1
+kind: PeerAuthentication
+metadata:
+  name: {{ include "notification-api.fullname" . }}
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "notification-api.labels" . | nindent 4 }}
+spec:
+  selector:
+    matchLabels:
+      {{- include "notification-api.selectorLabels" . | nindent 6 }}
+  mtls:
+    mode: STRICT
+  {{- if eq .Values.metrics.scrapeMode "plaintext" }}
+  portLevelMtls:
+    "{{ .Values.service.metricsPort }}":
+      mode: PERMISSIVE
+  {{- end }}
+{{- end }}

@@ -1,0 +1,92 @@
+{{- if .Values.networkPolicy.enabled }}
+{{- $np := .Values.networkPolicy }}
+{{- $fullname := include "notification-api.fullname" . }}
+# §10.2: default deny; admit only what notification-api needs. Server pods only
+# (component=server); the migrate Job has its own policy below.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ $fullname }}
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "notification-api.labels" . | nindent 4 }}
+    app.kubernetes.io/component: server
+spec:
+  podSelector:
+    matchLabels:
+      {{- include "notification-api.componentSelectorLabels" (dict "ctx" . "component" "server") | nindent 6 }}
+  policyTypes: [Ingress, Egress]
+  ingress:
+    # Gateway: user, tenant-admin, callback and operator routes.
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: {{ $np.gatewayNamespace }}
+      ports:
+        - { port: {{ .Values.service.port }}, protocol: TCP }
+    # notification-jobs: I-1 (system-send, mesh-only; path enforced by AuthorizationPolicy).
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: {{ .Release.Namespace }}
+          podSelector:
+            matchLabels:
+              {{- required "networkPolicy.jobsPodLabels must select the notification-jobs pods" $np.jobsPodLabels | toYaml | nindent 14 }}
+      ports:
+        - { port: {{ .Values.service.port }}, protocol: TCP }
+    # Prometheus: metrics port only.
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: {{ $np.monitoringNamespace }}
+      ports:
+        - { port: {{ .Values.service.metricsPort }}, protocol: TCP }
+  egress:
+    {{- include "notification-api.np.dns" . | nindent 4 }}
+    {{- include "notification-api.np.istiod" . | nindent 4 }}
+    # Postgres via PgBouncer (notification_api role, RLS enforced).
+    - ports:
+        - { port: {{ $np.postgresPort }}, protocol: TCP }
+        - { port: {{ $np.pgbouncerPort }}, protocol: TCP }
+      {{- include "notification-api.np.postgresTo" . | nindent 6 }}
+    {{- include "notification-api.np.valkey" . | nindent 4 }}
+    {{- include "notification-api.np.openbao" . | nindent 4 }}
+    # User Profile (U-9: email for suppression check) and Audit Log (T-2, O-3).
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: {{ $np.iamNamespace }}
+          podSelector:
+            matchExpressions:
+              - key: app.kubernetes.io/name
+                operator: In
+                values:
+                  {{- toYaml $np.iamPodNames | nindent 18 }}
+      ports:
+        - { port: 8080, protocol: TCP }
+    {{- include "notification-api.np.observability" . | nindent 4 }}
+    {{- include "notification-api.np.https" . | nindent 4 }}
+{{- if .Values.migrate.enabled }}
+---
+# §13.1 migrate hook Job: no ingress; DNS and direct Postgres only
+# (direct RDS, not PgBouncer; no Istio sidecar).
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ $fullname }}-migrate
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "notification-api.labels" . | nindent 4 }}
+    app.kubernetes.io/component: migrate
+spec:
+  podSelector:
+    matchLabels:
+      {{- include "notification-api.componentSelectorLabels" (dict "ctx" . "component" "migrate") | nindent 6 }}
+  policyTypes: [Ingress, Egress]
+  egress:
+    {{- include "notification-api.np.dns" . | nindent 4 }}
+    - ports:
+        - { port: {{ $np.postgresPort }}, protocol: TCP }
+      {{- include "notification-api.np.postgresTo" . | nindent 6 }}
+{{- end }}
+{{- end }}

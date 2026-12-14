@@ -1,0 +1,97 @@
+{{- if .Values.gateway.enabled }}
+{{- $g := .Values.gateway }}
+{{- $fullname := include "notification-api.fullname" . }}
+# User and tenant-admin routes (§13.1, §5.3): U-*, A-1, T-* paths.
+# JWT + ext_authz (from the platform gateway policy) stays in force via
+# mergeType StrategicMerge on the SecurityPolicy.
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: {{ $fullname }}-user
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "notification-api.labels" . | nindent 4 }}
+    app.kubernetes.io/component: user-route
+spec:
+  parentRefs:
+    - name: {{ $g.parentRef.name }}
+      namespace: {{ $g.parentRef.namespace }}
+      sectionName: {{ $g.parentRef.sectionName }}
+  {{- with $g.hostnames }}
+  hostnames:
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
+  rules:
+    - matches:
+        - path: { type: RegularExpression, value: "/api/v1/notifications(/.*)?" }
+        - path: { type: RegularExpression, value: "/api/v1/push-devices(/.*)?" }
+        - path: { type: RegularExpression, value: "/api/v1/me(/.*)?" }
+        - path: { type: Exact, value: "/api/v1/notification-types" }
+        - path: { type: RegularExpression, value: "/api/v1/tenant(/.*)?" }
+      backendRefs:
+        - name: {{ $fullname }}
+          port: {{ .Values.service.port }}
+---
+# Operator routes (§13.1, §5.3 O-1 to O-3).
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: {{ $fullname }}-operator
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "notification-api.labels" . | nindent 4 }}
+    app.kubernetes.io/component: operator-route
+spec:
+  parentRefs:
+    - name: {{ $g.parentRef.name }}
+      namespace: {{ $g.parentRef.namespace }}
+      sectionName: {{ $g.parentRef.sectionName }}
+  {{- with $g.hostnames }}
+  hostnames:
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
+  rules:
+    - matches:
+        {{- range $g.operator.routes }}
+        - path: { type: RegularExpression, value: {{ regexReplaceAll ":[a-z_]+" .path "[^/]+" | quote }} }
+          method: {{ .method }}
+        {{- end }}
+      backendRefs:
+        - name: {{ $fullname }}
+          port: {{ $.Values.service.port }}
+---
+# Provider callback and OAuth routes (§13.1, §5.3 CB-1, CB-2, T-5, T-9):
+# /hooks/* (Slack Events API, Teams Bot Framework) and
+# /integrations/* (OAuth callbacks). No JWT, no ext_authz — the
+# SecurityPolicy below replaces the gateway policy entirely on these paths.
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: {{ $fullname }}-callback
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "notification-api.labels" . | nindent 4 }}
+    app.kubernetes.io/component: callback-route
+spec:
+  parentRefs:
+    - name: {{ $g.parentRef.name }}
+      namespace: {{ $g.parentRef.namespace }}
+      sectionName: {{ $g.parentRef.sectionName }}
+  {{- with $g.hostnames }}
+  hostnames:
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
+  rules:
+    - matches:
+        - path: { type: Exact, value: /hooks/slack/events }
+          method: POST
+        - path: { type: Exact, value: /hooks/teams/messages }
+          method: POST
+        - path: { type: Exact, value: /integrations/slack/callback }
+          method: GET
+        - path: { type: Exact, value: /integrations/teams/callback }
+          method: GET
+      backendRefs:
+        - name: {{ $fullname }}
+          port: {{ .Values.service.port }}
+{{- end }}

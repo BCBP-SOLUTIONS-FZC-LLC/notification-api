@@ -62,34 +62,40 @@ IMAGE_TAG   ?= $(BUILD_VERSION)
 help:
 	@echo "Available commands:"
 	@echo ""
-	@echo "  make setup            - copy .env-example to .env if missing"
-	@echo "  make tidy             - go mod tidy"
-	@echo "  make fmt              - gofmt -w ./..."
-	@echo "  make fmt-check        - verify gofmt formatting (mirrors CI)"
-	@echo "  make vet              - go vet (default + postgres build tag)"
-	@echo "  make lint             - golangci-lint (default + postgres build tag)"
+	@echo "  make setup             - copy .env-example to .env if missing; install git hooks"
+	@echo "  make install-hooks     - (re)install .githooks: pre-commit (.env, tidy, fmt-check, lint, guards),"
+	@echo "                           pre-push (make trivy). Re-run whenever .githooks/ changes."
+	@echo "  make tidy              - go mod tidy"
+	@echo "  make fmt               - gofmt -w ./..."
+	@echo "  make fmt-check         - verify gofmt formatting (mirrors CI)"
+	@echo "  make vet               - go vet (default + postgres build tag)"
+	@echo "  make lint              - golangci-lint (default + postgres build tag)"
+	@echo "  make guards            - NOT-OPS-1 (pgcommon), NOT-OPS-2 (repo table access)"
+	@echo "  make metrics-lint      - Enterprise Platform Observability Standard: .metricslint.yaml"
 	@echo ""
-	@echo "  make test             - all tests: unit + postgres (requires Docker)"
-	@echo "  make test-ci          - unit + postgres in parallel, merge coverage (CI gate)"
-	@echo "  make test-unit        - unit tests only, no Docker required"
-	@echo "  make test-postgres    - Postgres integration tests (requires Docker)"
-	@echo "  make test-race        - all unit tests with -race flag"
+	@echo "  make test              - all tests: unit + postgres (requires Docker)"
+	@echo "  make test-ci           - unit + postgres in parallel, merge coverage (CI gate)"
+	@echo "  make test-unit         - unit tests only, no Docker required"
+	@echo "  make test-postgres     - Postgres integration tests (requires Docker)"
+	@echo "  make test-race         - all unit tests with -race flag"
 	@echo ""
-	@echo "  make cover            - test-ci then open HTML coverage report"
-	@echo "  make cover-func       - test-ci then print per-function coverage summary"
+	@echo "  make cover             - test-ci then open HTML coverage report"
+	@echo "  make cover-func        - test-ci then print per-function coverage summary"
 	@echo ""
-	@echo "  make build            - compile server binary to bin/notification-api"
-	@echo "  make run              - build then run the server locally"
-	@echo "  make ci               - tidy + fmt-check + vet + lint + test-ci + build"
+	@echo "  make build             - compile server binary to bin/notification-api"
+	@echo "  make run               - build then run the server locally"
+	@echo "  make ci                - fmt-check + vet + lint + guards + test-ci + build"
 	@echo ""
-	@echo "  make docker-build     - build Docker image (requires go_private_token)"
-	@echo "  make docker-push      - push Docker image"
-	@echo "  make docker-up        - start local Postgres + Valkey via docker-compose"
-	@echo "  make docker-down      - stop local containers"
+	@echo "  make docker-build      - build Docker image (requires go_private_token)"
+	@echo "  make docker-push       - push Docker image"
+	@echo "  make docker-up         - start local Postgres + Valkey via docker-compose"
+	@echo "  make docker-down       - stop local containers"
+	@echo "  make trivy             - build the image and Trivy-scan it (CRITICAL/HIGH/UNKNOWN, fixed only);"
+	@echo "                           run by .githooks/pre-push"
 	@echo ""
-	@echo "  make mod-verify       - go mod verify"
-	@echo "  make vuln-check       - govulncheck on internal/"
-	@echo "  make clean            - remove bin/, .coverage/, coverage.out/html"
+	@echo "  make mod-verify        - go mod verify"
+	@echo "  make vuln-check        - govulncheck on internal/"
+	@echo "  make clean             - remove bin/, .coverage/, coverage.out/html"
 
 # ── Setup ─────────────────────────────────────────────────────────────────────
 
@@ -97,6 +103,17 @@ help:
 setup:
 	@test -f .env || (cp .env-example .env 2>/dev/null && echo ".env created from .env-example") || \
 	  echo "No .env-example found — create .env manually"
+	@$(MAKE) --no-print-directory install-hooks
+	@echo "Environment ready (.env, git hooks). Next: make docker-up && make run"
+
+# install-hooks: copy .githooks/* into the repository's hooks directory
+# (pre-commit: .env, tidy, fmt-check, lint, guards;
+# pre-push: make trivy). Re-run whenever .githooks/ changes.
+.PHONY: install-hooks
+install-hooks:
+	@hooks=$$(git rev-parse --git-path hooks) && mkdir -p "$$hooks" && \
+	 for h in pre-commit pre-push; do cp .githooks/$$h "$$hooks/$$h" && chmod +x "$$hooks/$$h"; done && \
+	 echo "Installed git hooks (pre-commit, pre-push) into $$hooks"
 
 # ── Go basics ─────────────────────────────────────────────────────────────────
 
@@ -135,6 +152,23 @@ vuln-check:
 lint:
 	$(GO) tool golangci-lint run ./...
 	$(GO) tool golangci-lint run --build-tags=$(ALL_TEST_TAGS) ./...
+
+# guards: invariants an import-level check cannot see — NOT-OPS-1 (SQLSTATE
+# literals / hand-rolled SQLState interfaces / session settings must go through
+# platform-pgcommon) and NOT-OPS-2 (raw SQL on notification data model tables
+# only in internal/repo; migrations and tests are exempt).
+.PHONY: guards
+guards:
+	bash .github/scripts/check-pgcommon.sh
+	bash .github/scripts/check-repo-access.sh
+
+# metrics-lint: Enterprise Platform Observability Standard (LLD §11.2).
+# Validates the .metricslint.yaml config against the three-tier taxonomy:
+# namespace classification, naming conventions, label vocabulary and
+# high-cardinality prohibition.
+.PHONY: metrics-lint
+metrics-lint:
+	metricslint --config .metricslint.yaml ./...
 
 # ── Tests — private suite targets (write per-suite .coverage/*.out) ──────────
 
@@ -268,11 +302,22 @@ docker-up:
 docker-down:
 	docker compose down
 
+# ── Trivy ─────────────────────────────────────────────────────────────────────
+
+# trivy: mirrors ci.yml exactly — CRITICAL/HIGH/UNKNOWN, fixed only, .trivyignore
+# applied. Builds the Docker image first, so Docker must be running and
+# .go_private_token present. Run by .githooks/pre-push; skip with SKIP_TRIVY=1.
+.PHONY: trivy
+trivy: docker-build
+	@command -v trivy >/dev/null || { echo "trivy not found (brew install trivy)"; exit 1; }
+	trivy image --severity CRITICAL,HIGH,UNKNOWN --ignore-unfixed --exit-code 1 \
+	  --ignorefile .trivyignore --skip-version-check $(IMAGE_NAME):$(IMAGE_TAG)
+
 # ── CI ────────────────────────────────────────────────────────────────────────
 
-# ci: full quality gate — mirrors iam-org-membership's `make ci`.
+# ci: full quality gate — fmt-check + vet + lint + guards + test-ci + build.
 .PHONY: ci
-ci: tidy fmt-check vet lint test-ci build
+ci: fmt-check vet lint guards test-ci build
 
 # ── Clean ─────────────────────────────────────────────────────────────────────
 

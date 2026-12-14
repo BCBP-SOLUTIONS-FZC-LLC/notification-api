@@ -395,14 +395,6 @@ func withTenantCtx(tenantID string) context.Context {
 	return pgcommon.WithGUCSet(context.Background(), pgcomdomain.GUCSet{TenantID: tenantID})
 }
 
-// withUserTenantCtx sets both user and tenant GUCs.
-func withUserTenantCtx(tenantID, userID string) context.Context {
-	return pgcommon.WithGUCSet(context.Background(), pgcomdomain.GUCSet{
-		TenantID: tenantID,
-		UserID:   userID,
-	})
-}
-
 // seedNotification inserts a minimal notification row via the superuser rawPool
 // (bypasses RLS) and returns the notification for assertion.
 func seedNotification(t testing.TB, rawPool *pgxpool.Pool, tenantID, userID uuid.UUID) struct {

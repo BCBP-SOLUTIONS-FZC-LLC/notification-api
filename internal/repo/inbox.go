@@ -60,6 +60,20 @@ type ListInboxParams struct {
 	Limit      int // 1-100, default 20
 }
 
+// InsertParams holds the fields for a new notifications row (I-1 system-send).
+type InsertParams struct {
+	ID            uuid.UUID
+	TenantID      uuid.UUID
+	UserID        uuid.UUID
+	TypeCode      string
+	SourceEventID uuid.UUID
+	CollapseKey   string
+	Title         string
+	Body          string
+	DeepLink      string
+	CreatedAt     time.Time
+}
+
 // InboxRepo handles database operations for the notifications inbox.
 type InboxRepo struct{}
 
@@ -204,4 +218,30 @@ WHERE  tenant_id = $1 AND user_id = $2 AND read_at IS NULL
 	var count int64
 	err := tx.QueryRow(ctx, sql, tenantID, userID).Scan(&count)
 	return count, err
+}
+
+// InsertIfNew writes one notifications row for a system-send recipient (I-1).
+// Returns true if the row was actually inserted; false on ON CONFLICT DO NOTHING
+// (idempotent — a duplicate source_event_id / user / type_code / partition is not an error).
+func (r *InboxRepo) InsertIfNew(ctx context.Context, tx pgcommon.Tx, p InsertParams) (bool, error) {
+	const sql = `
+INSERT INTO notifications
+    (id, tenant_id, user_id, type_code, urgency, source_event_id,
+     collapse_key, title, body, deep_link, subject_ref, created_at)
+VALUES ($1,$2,$3,$4,'normal',$5,$6,$7,$8,$9,'{}',$10)
+ON CONFLICT (source_event_id, user_id, type_code, created_at) DO NOTHING
+RETURNING id
+`
+	var scanID uuid.UUID
+	err := tx.QueryRow(ctx, sql,
+		p.ID, p.TenantID, p.UserID, p.TypeCode, p.SourceEventID,
+		p.CollapseKey, p.Title, p.Body, p.DeepLink, p.CreatedAt,
+	).Scan(&scanID)
+	if err == pgcommon.ErrNoRows {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	return true, nil
 }

@@ -63,7 +63,7 @@ func (c *Client) GetNotificationContext(ctx context.Context, tenantID, userID st
 	if err != nil {
 		return nil, fmt.Errorf("user profile call: %w", err)
 	}
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	if resp.StatusCode == http.StatusNotFound {
 		// User exists in IAM but has no profile record — treat email as absent.

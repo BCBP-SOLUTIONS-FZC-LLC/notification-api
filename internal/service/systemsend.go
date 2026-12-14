@@ -2,7 +2,6 @@ package service
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"time"
 
@@ -105,31 +104,26 @@ func (s *SystemSendService) writeRecipient(
 	typeCode, title, body, deepLink string,
 	now time.Time,
 ) (bool, error) {
-	const insertSQL = `
-INSERT INTO notifications
-    (id, tenant_id, user_id, type_code, urgency, source_event_id,
-     collapse_key, title, body, deep_link, subject_ref, created_at)
-VALUES ($1,$2,$3,$4,'normal',$5,$6,$7,$8,$9,'{}',$10)
-ON CONFLICT (source_event_id, user_id, type_code, created_at) DO NOTHING
-RETURNING id
-`
 	var inserted bool
 
 	gucCtx := pgcommon.WithGUCSet(ctx, pgcomdomain.GUCSet{TenantID: tenantIDStr, UserID: userID.String()})
 	err := pgcommon.RunInTx(gucCtx, s.pool, pgx.TxOptions{}, func(ctx context.Context, tx pgx.Tx) error {
-		var scanID uuid.UUID
-		scanErr := tx.QueryRow(ctx, insertSQL,
-			notifID, tenantID, userID, typeCode, sourceEventID,
-			typeCode, title, body, deepLink, now,
-		).Scan(&scanID)
-		if errors.Is(scanErr, pgcommon.ErrNoRows) {
-			// ON CONFLICT DO NOTHING: idempotent — not inserted, not an error.
-			return nil
+		var err error
+		inserted, err = s.inboxRepo.InsertIfNew(ctx, tx, repo.InsertParams{
+			ID:            notifID,
+			TenantID:      tenantID,
+			UserID:        userID,
+			TypeCode:      typeCode,
+			SourceEventID: sourceEventID,
+			CollapseKey:   typeCode,
+			Title:         title,
+			Body:          body,
+			DeepLink:      deepLink,
+			CreatedAt:     now,
+		})
+		if err != nil || !inserted {
+			return err
 		}
-		if scanErr != nil {
-			return scanErr // real error — must propagate
-		}
-		inserted = true
 
 		// Build NotificationCreated envelope and enqueue it in the same transaction.
 		n := notifdomain.Notification{

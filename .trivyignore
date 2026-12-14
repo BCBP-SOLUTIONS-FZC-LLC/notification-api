@@ -1,0 +1,4 @@
+# Trivy CVE suppressions for notification-api.
+# Format: CVE-YYYY-NNNNN [expiry YYYY-MM-DD] # justification
+# Add an entry here only after the security review confirms the CVE is a
+# false positive or the fix is not yet available; include the ticket reference.

@@ -39,11 +39,6 @@ func buildCtx(method, path, body, tenantID, userID string) (*gin.Context, *httpt
 	return c, w
 }
 
-// withRoles adds roles to gin context (call after buildCtx).
-func withRoles(c *gin.Context, roles ...string) {
-	c.Set(middleware.CtxTenantRoles, roles)
-}
-
 // setParam adds a URL path parameter to gin.Context.
 func setParam(c *gin.Context, key, value string) {
 	c.Params = append(c.Params, gin.Param{Key: key, Value: value})

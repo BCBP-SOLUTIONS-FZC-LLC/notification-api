@@ -185,4 +185,3 @@ func TestHTTP_TeamsCallback_HandleMessage_ValidJWT_InvalidBody_Returns200(t *tes
 	engine.ServeHTTP(w, req)
 	assert.Equal(t, http.StatusOK, w.Code)
 }
-

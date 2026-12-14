@@ -320,4 +320,3 @@ func TestInboxService_MarkAllRead_WithNotifications_SetsValkeyZero(t *testing.T)
 	assert.True(t, exists, "Valkey must be set after MarkAllRead updated rows")
 	assert.Equal(t, int64(0), count)
 }
-

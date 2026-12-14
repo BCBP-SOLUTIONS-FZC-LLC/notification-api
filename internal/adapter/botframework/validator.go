@@ -125,7 +125,7 @@ func (v *Validator) refreshKeys(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	var jwks struct {
 		Keys []struct {
@@ -168,7 +168,7 @@ func (v *Validator) fetchJWKSURI(ctx context.Context) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	var cfg struct {
 		JWKSURI string `json:"jwks_uri"`

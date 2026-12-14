@@ -93,7 +93,7 @@ func (c *Client) WriteSettingsChanged(ctx context.Context, actorID, tenantID str
 	if err != nil {
 		return fmt.Errorf("audit http: %w", err)
 	}
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	if resp.StatusCode >= 300 {
 		return fmt.Errorf("audit log returned %d for config.tenant_setting.changed", resp.StatusCode)
@@ -159,7 +159,7 @@ func (c *Client) WriteSuppressionRemoved(
 	if err != nil {
 		return fmt.Errorf("audit http: %w", err)
 	}
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	if resp.StatusCode >= 300 {
 		return fmt.Errorf("audit log returned %d for %s", resp.StatusCode, EntryTypeSuppressionRemoved)

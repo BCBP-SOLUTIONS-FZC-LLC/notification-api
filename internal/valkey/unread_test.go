@@ -66,7 +66,7 @@ func TestGet_KeyAbsent_ReturnsMissAndZero(t *testing.T) {
 // U-3-CACHE-HIT: existing key → ok=true, correct count
 func TestGet_KeyPresent_ReturnsHitAndCount(t *testing.T) {
 	store, mr := newTestStore(t)
-	mr.Set(unreadKey("t", "u"), "7")
+	require.NoError(t, mr.Set(unreadKey("t", "u"), "7"))
 	count, ok, err := store.Get(context.Background(), "t", "u")
 	require.NoError(t, err)
 	assert.True(t, ok, "existing key → cache hit")
@@ -76,7 +76,7 @@ func TestGet_KeyPresent_ReturnsHitAndCount(t *testing.T) {
 // key="0" is a hit, not a miss (zero unread count is legitimate)
 func TestGet_KeyZero_IsHit(t *testing.T) {
 	store, mr := newTestStore(t)
-	mr.Set(unreadKey("t", "u"), "0")
+	require.NoError(t, mr.Set(unreadKey("t", "u"), "0"))
 	count, ok, err := store.Get(context.Background(), "t", "u")
 	require.NoError(t, err)
 	assert.True(t, ok, "key='0' is still a cache hit")
@@ -108,7 +108,7 @@ func TestIncrement_MultipleTimesAccumulates(t *testing.T) {
 // U-4-DECR: positive count decrements by 1
 func TestDecrement_PositiveKey_DecrementsByOne(t *testing.T) {
 	store, mr := newTestStore(t)
-	mr.Set(unreadKey("t", "u"), "3")
+	require.NoError(t, mr.Set(unreadKey("t", "u"), "3"))
 	require.NoError(t, store.Decrement(context.Background(), "t", "u"))
 	count, _, _ := store.Get(context.Background(), "t", "u")
 	assert.Equal(t, int64(2), count)
@@ -117,7 +117,7 @@ func TestDecrement_PositiveKey_DecrementsByOne(t *testing.T) {
 // U-4-DECR-FLOOR: Lua clamps at 0 — never goes negative
 func TestDecrement_AtZero_ClampsAtZero(t *testing.T) {
 	store, mr := newTestStore(t)
-	mr.Set(unreadKey("t", "u"), "0")
+	require.NoError(t, mr.Set(unreadKey("t", "u"), "0"))
 	require.NoError(t, store.Decrement(context.Background(), "t", "u"))
 	count, ok, _ := store.Get(context.Background(), "t", "u")
 	assert.True(t, ok)
@@ -138,7 +138,7 @@ func TestDecrement_KeyAbsent_SetsZero(t *testing.T) {
 // U-5-SETZERO: hard-resets existing count to 0
 func TestSetZero_ResetsToZero(t *testing.T) {
 	store, mr := newTestStore(t)
-	mr.Set(unreadKey("t", "u"), "42")
+	require.NoError(t, mr.Set(unreadKey("t", "u"), "42"))
 	require.NoError(t, store.SetZero(context.Background(), "t", "u"))
 	count, ok, _ := store.Get(context.Background(), "t", "u")
 	assert.True(t, ok, "SetZero must create/update the key")
@@ -157,7 +157,7 @@ func TestSetZero_NoExpiry(t *testing.T) {
 
 func TestInvalidate_ExistingKey_DeletesIt(t *testing.T) {
 	store, mr := newTestStore(t)
-	mr.Set(unreadKey("t", "u"), "5")
+	require.NoError(t, mr.Set(unreadKey("t", "u"), "5"))
 	require.NoError(t, store.Invalidate(context.Background(), "t", "u"))
 	_, ok, _ := store.Get(context.Background(), "t", "u")
 	assert.False(t, ok, "invalidated key → cache miss")

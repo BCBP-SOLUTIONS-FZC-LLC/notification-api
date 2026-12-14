@@ -442,7 +442,7 @@ func newHTTPTestEnvWithUserProfile(t testing.TB) (*httpTestEnv, *httptest.Server
 	// Mock user profile: returns email for the test user
 	mockUP := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		email := userID + "@example.com"
-		fmt.Fprintf(w, `{"user_id":%q,"email":%q}`, userID, email)
+		_, _ = fmt.Fprintf(w, `{"user_id":%q,"email":%q}`, userID, email)
 	}))
 	t.Cleanup(mockUP.Close)
 
@@ -773,7 +773,7 @@ func TestHTTP_SlackCallback_OAuthFlow_Creates302(t *testing.T) {
 
 	// Mock Slack token endpoint
 	mockSlack := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		fmt.Fprintf(w, `{"ok":true,"access_token":"xoxb-test","team":{"id":"T999","name":"TestWS"}}`)
+		_, _ = fmt.Fprintf(w, `{"ok":true,"access_token":"xoxb-test","team":{"id":"T999","name":"TestWS"}}`)
 	}))
 	defer mockSlack.Close()
 	oldURL := service.SlackTokenURL
@@ -1242,7 +1242,7 @@ func TestHTTP_Channels_WithSlackIntegration_ReturnsSlackStatus(t *testing.T) {
 	// Mock user profile that returns email
 	mockUP := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		email := userID.String() + "@example.com"
-		fmt.Fprintf(w, `{"user_id":%q,"email":%q}`, userID, email)
+		_, _ = fmt.Fprintf(w, `{"user_id":%q,"email":%q}`, userID, email)
 	}))
 	defer mockUP.Close()
 	upClient := userprofile.New(mockUP.URL)
@@ -1669,7 +1669,7 @@ func TestHTTP_DeliveryStatus_WithSlackIntegration_ReturnsSlackStatus(t *testing.
 	// Mock user profile that returns email for the target user
 	mockUP := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		email := targetUserID.String() + "@deliverystatus-test.local"
-		fmt.Fprintf(w, `{"user_id":%q,"email":%q}`, targetUserID, email)
+		_, _ = fmt.Fprintf(w, `{"user_id":%q,"email":%q}`, targetUserID, email)
 	}))
 	defer mockUP.Close()
 	upClient := userprofile.New(mockUP.URL)
@@ -1757,7 +1757,7 @@ func TestHTTP_SlackCallback_TokensRevoked_ValidHMAC(t *testing.T) {
 	body := `{"token":"test","team_id":"T1234567890","event":{"type":"tokens_revoked","tokens":{"bot":["bot-token"]}},"type":"event_callback"}`
 	ts := fmt.Sprintf("%d", time.Now().Unix())
 	mac := hmac.New(sha256.New, []byte(signingSecret))
-	fmt.Fprintf(mac, "v0:%s:%s", ts, body)
+	_, _ = fmt.Fprintf(mac, "v0:%s:%s", ts, body)
 	sig := "v0=" + hex.EncodeToString(mac.Sum(nil))
 
 	req := httptest.NewRequest(http.MethodPost, "/hooks/slack/events", bytes.NewReader([]byte(body)))
@@ -1808,7 +1808,7 @@ func TestHTTP_TeamsCallback_ConsentDenied_ValidState_Returns302(t *testing.T) {
 	// Seed a valid state token directly in miniredis.
 	stateToken := "test-teams-state-" + uuid.New().String()
 	tenantID := uuid.New()
-	mr.Set("teams:state:"+stateToken, tenantID.String()+":"+uuid.New().String())
+	require.NoError(t, mr.Set("teams:state:"+stateToken, tenantID.String()+":"+uuid.New().String()))
 
 	req := httptest.NewRequest(http.MethodGet,
 		"/integrations/teams/callback?state="+stateToken+"&tenant=test-entra-tenant&admin_consent=False", nil)
@@ -1837,7 +1837,7 @@ func TestHTTP_SlackCallback_AlreadyInstalled_Returns409(t *testing.T) {
 
 	// Mock token server for OAuth exchange
 	mockSlack := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		json.NewEncoder(w).Encode(map[string]any{
+		_ = json.NewEncoder(w).Encode(map[string]any{
 			"ok":           true,
 			"access_token": "xoxb-test-token",
 			"team":         map[string]any{"id": "T0987654321", "name": "ExistingTeam"},
@@ -1873,7 +1873,7 @@ func TestHTTP_SlackCallback_AlreadyInstalled_Returns409(t *testing.T) {
 
 	// Seed a valid state token directly
 	stateToken := "test-slack-state-" + uuid.New().String()
-	mr.Set("slack:state:"+stateToken, tenantID.String()+":"+uuid.New().String())
+	require.NoError(t, mr.Set("slack:state:"+stateToken, tenantID.String()+":"+uuid.New().String()))
 
 	req := httptest.NewRequest(http.MethodGet,
 		"/integrations/slack/callback?code=test-code&state="+stateToken, nil)
@@ -2004,7 +2004,7 @@ func TestHTTP_TeamsCallback_AlreadyInstalled_Returns409(t *testing.T) {
 
 	// Seed a valid state token directly in miniredis
 	stateToken := "teams-already-" + uuid.New().String()
-	mr.Set("teams:state:"+stateToken, tenantID.String()+":"+uuid.New().String())
+	require.NoError(t, mr.Set("teams:state:"+stateToken, tenantID.String()+":"+uuid.New().String()))
 
 	req := httptest.NewRequest(http.MethodGet,
 		"/integrations/teams/callback?state="+stateToken+"&tenant=test-entra-tenant&admin_consent=True", nil)

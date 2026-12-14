@@ -218,7 +218,7 @@ func TestHTTP_Channels_WithEmail_NotSuppressed_ReturnsVerified(t *testing.T) {
 
 	mockUP := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		email := userID + "@example.com"
-		fmt.Fprintf(w, `{"user_id":%q,"email":%q}`, userID, email)
+		_, _ = fmt.Fprintf(w, `{"user_id":%q,"email":%q}`, userID, email)
 	}))
 	defer mockUP.Close()
 
@@ -237,7 +237,7 @@ func TestHTTP_Channels_ShowsPushDevice_AfterRegister(t *testing.T) {
 
 	// Mock user profile returning no email (just user_id) so email block is skipped cleanly
 	mockUP := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		fmt.Fprintf(w, `{"user_id":%q}`, userID)
+		_, _ = fmt.Fprintf(w, `{"user_id":%q}`, userID)
 	}))
 	defer mockUP.Close()
 

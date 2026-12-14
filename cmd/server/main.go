@@ -103,7 +103,7 @@ func main() {
 		Addr:     cfg.ValkeyAddr,
 		Password: cfg.ValkeyPassword,
 	})
-	defer rdb.Close()
+	defer func() { _ = rdb.Close() }()
 	unreadStore := valkey.NewUnreadStore(rdb)
 
 	// --- Adapters ----------------------------------------------------------

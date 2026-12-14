@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/BCBP-SOLUTIONS-FZC-LLC/notification-api/internal/adapter/outbound/postgres"
+	domain "github.com/BCBP-SOLUTIONS-FZC-LLC/notification-api/internal/core/domain"
 	pgcommon "github.com/BCBP-SOLUTIONS-FZC-LLC/platform-pgcommon/v2/pkg/pgcommon"
 	"github.com/google/uuid"
 	"github.com/stretchr/testify/assert"
@@ -25,7 +26,7 @@ func TestPushDeviceRepo_Register_CreatesDevice(t *testing.T) {
 	fcmToken := "fcm-token-" + uuid.New().String()
 
 	ctx := withTenantCtx(tenantID.String())
-	var result repo.UpsertResult
+	var result domain.UpsertResult
 	err := pgcommon.RunInTx(ctx, appPool, pgcommon.TxOptions{}, func(ctx context.Context, tx pgcommon.Tx) error {
 		var e error
 		result, e = r.Register(ctx, tx, tenantID, userID, "android", fcmToken, nil, nil)
@@ -48,7 +49,7 @@ func TestPushDeviceRepo_Register_SameToken_UpdatesExisting(t *testing.T) {
 	fcmToken := "shared-fcm-" + uuid.New().String()
 
 	ctx := withTenantCtx(tenantID.String())
-	var r1, r2 repo.UpsertResult
+	var r1, r2 domain.UpsertResult
 	_ = pgcommon.RunInTx(ctx, appPool, pgcommon.TxOptions{}, func(ctx context.Context, tx pgcommon.Tx) error {
 		var e error
 		r1, e = r.Register(ctx, tx, tenantID, userID, "ios", fcmToken, nil, nil)
@@ -90,7 +91,7 @@ func TestPushDeviceRepo_Deactivate_SetsDeactivatedAt(t *testing.T) {
 	require.NoError(t, err)
 
 	// ListActive must return empty after deactivation
-	var devices []repo.PushDevice
+	var devices []domain.PushDevice
 	_ = pgcommon.RunInTx(ctx, appPool, pgcommon.TxOptions{}, func(ctx context.Context, tx pgcommon.Tx) error {
 		var e error
 		devices, e = r.ListActive(ctx, tx, tenantID, userID)
@@ -118,7 +119,7 @@ func TestPushDeviceRepo_ListActive_ReturnsActiveDevices(t *testing.T) {
 		})
 	}
 
-	var devices []repo.PushDevice
+	var devices []domain.PushDevice
 	err := pgcommon.RunInTx(ctx, appPool, pgcommon.TxOptions{}, func(ctx context.Context, tx pgcommon.Tx) error {
 		var e error
 		devices, e = r.ListActive(ctx, tx, tenantID, userID)

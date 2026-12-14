@@ -11,7 +11,8 @@ import (
 
 	"github.com/BCBP-SOLUTIONS-FZC-LLC/notification-api/internal/adapter/outbound/postgres"
 	"github.com/BCBP-SOLUTIONS-FZC-LLC/notification-api/internal/adapter/outbound/valkey"
-	"github.com/BCBP-SOLUTIONS-FZC-LLC/notification-api/internal/service"
+	domain "github.com/BCBP-SOLUTIONS-FZC-LLC/notification-api/internal/core/domain"
+	"github.com/BCBP-SOLUTIONS-FZC-LLC/notification-api/internal/core/service"
 	"github.com/alicebob/miniredis/v2"
 	"github.com/google/uuid"
 	"github.com/redis/go-redis/v9"
@@ -44,7 +45,7 @@ func TestInboxService_List_ReturnsNotificationsNewestFirst(t *testing.T) {
 	n2 := seedNotification(t, rawPool, tenantID, userID)
 
 	items, err := svc.List(context.Background(), tenantID.String(), userID.String(),
-		repo.ListInboxParams{TenantID: tenantID, UserID: userID, Limit: 10})
+		domain.ListInboxParams{TenantID: tenantID, UserID: userID, Limit: 10})
 	require.NoError(t, err)
 	require.GreaterOrEqual(t, len(items), 2)
 	// Verify our seeded notifications are present
@@ -233,7 +234,7 @@ func TestInboxService_Archive_HidesFromList(t *testing.T) {
 
 	// Archived notification must not appear in default list
 	items, err := svc.List(context.Background(), tenantID.String(), userID.String(),
-		repo.ListInboxParams{TenantID: tenantID, UserID: userID, Limit: 10})
+		domain.ListInboxParams{TenantID: tenantID, UserID: userID, Limit: 10})
 	require.NoError(t, err)
 	for _, it := range items {
 		assert.NotEqual(t, n.ID, it.ID, "archived notification must be hidden from default list")

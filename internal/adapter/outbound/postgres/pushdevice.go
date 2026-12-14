@@ -2,34 +2,15 @@ package repo
 
 import (
 	"context"
-	"time"
+
+	domain "github.com/BCBP-SOLUTIONS-FZC-LLC/notification-api/internal/core/domain"
 
 	pgcommon "github.com/BCBP-SOLUTIONS-FZC-LLC/platform-pgcommon/v2/pkg/pgcommon"
 	"github.com/google/uuid"
 )
 
-// PushDevice is a row from the push_devices table.
-type PushDevice struct {
-	ID            uuid.UUID
-	TenantID      uuid.UUID
-	UserID        uuid.UUID
-	Platform      string
-	FCMToken      string
-	DeviceLabel   *string
-	AppVersion    *string
-	LastSuccessAt *time.Time
-	DeactivatedAt *time.Time
-	CreatedAt     time.Time
-}
-
 // PushDeviceRepo handles database operations for the push_devices table.
 type PushDeviceRepo struct{}
-
-// UpsertResult is returned by Register.
-type UpsertResult struct {
-	ID       uuid.UUID
-	Inserted bool // true = new row; false = updated existing
-}
 
 // Register upserts a push device token.
 // If the same active fcm_token already exists (even for another user),
@@ -40,7 +21,7 @@ func (r *PushDeviceRepo) Register(
 	tenantID, userID uuid.UUID,
 	platform, fcmToken string,
 	appVersion, deviceLabel *string,
-) (UpsertResult, error) {
+) (domain.UpsertResult, error) {
 	const sql = `
 INSERT INTO push_devices (id, tenant_id, user_id, platform, fcm_token, device_label, app_version)
 VALUES ($1, $2, $3, $4, $5, $6, $7)
@@ -55,7 +36,7 @@ DO UPDATE SET
 RETURNING id, (xmax = 0) AS inserted
 `
 	newID := uuid.New()
-	var res UpsertResult
+	var res domain.UpsertResult
 	err := tx.QueryRow(ctx, sql,
 		newID, tenantID, userID, platform, fcmToken, deviceLabel, appVersion,
 	).Scan(&res.ID, &res.Inserted)
@@ -79,7 +60,7 @@ WHERE  id             = $1
 
 // ListActive returns all active push devices for a user.
 // Used by U-9 channel status.
-func (r *PushDeviceRepo) ListActive(ctx context.Context, tx pgcommon.Tx, tenantID, userID uuid.UUID) ([]PushDevice, error) {
+func (r *PushDeviceRepo) ListActive(ctx context.Context, tx pgcommon.Tx, tenantID, userID uuid.UUID) ([]domain.PushDevice, error) {
 	const sql = `
 SELECT id, tenant_id, user_id, platform, fcm_token, device_label, app_version,
        last_success_at, deactivated_at, created_at
@@ -94,9 +75,9 @@ WHERE  tenant_id      = $1
 	}
 	defer rows.Close()
 
-	var devices []PushDevice
+	var devices []domain.PushDevice
 	for rows.Next() {
-		var d PushDevice
+		var d domain.PushDevice
 		if err := rows.Scan(
 			&d.ID, &d.TenantID, &d.UserID, &d.Platform, &d.FCMToken,
 			&d.DeviceLabel, &d.AppVersion, &d.LastSuccessAt,

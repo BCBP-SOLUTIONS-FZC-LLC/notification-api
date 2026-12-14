@@ -13,7 +13,8 @@ import (
 
 	"github.com/BCBP-SOLUTIONS-FZC-LLC/notification-api/internal/adapter/outbound/postgres"
 	"github.com/BCBP-SOLUTIONS-FZC-LLC/notification-api/internal/adapter/outbound/valkey"
-	"github.com/BCBP-SOLUTIONS-FZC-LLC/notification-api/internal/service"
+	domain "github.com/BCBP-SOLUTIONS-FZC-LLC/notification-api/internal/core/domain"
+	"github.com/BCBP-SOLUTIONS-FZC-LLC/notification-api/internal/core/service"
 	pgcommon "github.com/BCBP-SOLUTIONS-FZC-LLC/platform-pgcommon/v2/pkg/pgcommon"
 	"github.com/alicebob/miniredis/v2"
 	"github.com/google/uuid"
@@ -279,7 +280,7 @@ func TestSlackService_slackAuthRevoke_WithMockServer(t *testing.T) {
 	// Seed integration with a non-nil SecretPath so the Revoke flow reads
 	// the bot token from OpenBao and calls slackAuthRevoke.
 	secretPath := "notification/tenants/" + tenantID.String() + "/slack"
-	ci := repo.ChatIntegration{
+	ci := domain.ChatIntegration{
 		ID:               uuid.New(),
 		TenantID:         tenantID,
 		Provider:         "slack",

@@ -6,6 +6,7 @@ import (
 
 	"github.com/BCBP-SOLUTIONS-FZC-LLC/notification-api/internal/adapter/inbound/http/middleware"
 	"github.com/BCBP-SOLUTIONS-FZC-LLC/notification-api/internal/adapter/outbound/postgres"
+	domain "github.com/BCBP-SOLUTIONS-FZC-LLC/notification-api/internal/core/domain"
 	pgcomdomain "github.com/BCBP-SOLUTIONS-FZC-LLC/platform-pgcommon/v2/pkg/domain"
 	pgcommon "github.com/BCBP-SOLUTIONS-FZC-LLC/platform-pgcommon/v2/pkg/pgcommon"
 	"github.com/gin-gonic/gin"
@@ -61,7 +62,7 @@ func (h *PushDeviceHandler) Register(c *gin.Context) {
 	tID, _ := uuid.Parse(tenantID)
 	uID, _ := uuid.Parse(userID)
 
-	var result repo.UpsertResult
+	var result domain.UpsertResult
 	err := runInTx(c.Request.Context(), h.pool, tenantID, userID, func(ctx context.Context, tx pgcommon.Tx) error {
 		var e error
 		result, e = h.repo.Register(ctx, tx, tID, uID,

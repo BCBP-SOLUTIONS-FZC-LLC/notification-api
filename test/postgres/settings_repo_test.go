@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/BCBP-SOLUTIONS-FZC-LLC/notification-api/internal/adapter/outbound/postgres"
+	domain "github.com/BCBP-SOLUTIONS-FZC-LLC/notification-api/internal/core/domain"
 	pgcommon "github.com/BCBP-SOLUTIONS-FZC-LLC/platform-pgcommon/v2/pkg/pgcommon"
 	"github.com/google/uuid"
 	"github.com/stretchr/testify/assert"
@@ -23,7 +24,7 @@ func TestSettingsRepo_Get_NoRow_ReturnsDefaults(t *testing.T) {
 	tenantID := uuid.New()
 	ctx := withTenantCtx(tenantID.String())
 
-	var settings *repo.TenantNotificationSettings
+	var settings *domain.TenantNotificationSettings
 	err := pgcommon.RunInTx(ctx, appPool, pgcommon.TxOptions{}, func(ctx context.Context, tx pgcommon.Tx) error {
 		var e error
 		settings, e = r.Get(ctx, tx, tenantID)
@@ -31,7 +32,7 @@ func TestSettingsRepo_Get_NoRow_ReturnsDefaults(t *testing.T) {
 	})
 	require.NoError(t, err)
 	require.NotNil(t, settings)
-	assert.Equal(t, repo.DefaultAllowedChannels, settings.AllowedChannels)
+	assert.Equal(t, domain.DefaultAllowedChannels, settings.AllowedChannels)
 	assert.Nil(t, settings.ExternalContentLevel)
 }
 

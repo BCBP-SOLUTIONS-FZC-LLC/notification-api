@@ -6,19 +6,19 @@ import (
 	"strings"
 
 	"github.com/BCBP-SOLUTIONS-FZC-LLC/notification-api/internal/adapter/inbound/http/middleware"
-	"github.com/BCBP-SOLUTIONS-FZC-LLC/notification-api/internal/adapter/outbound/postgres"
-	"github.com/BCBP-SOLUTIONS-FZC-LLC/notification-api/internal/service"
+	domain "github.com/BCBP-SOLUTIONS-FZC-LLC/notification-api/internal/core/domain"
+	"github.com/BCBP-SOLUTIONS-FZC-LLC/notification-api/internal/core/port"
 	"github.com/gin-gonic/gin"
 	"github.com/google/uuid"
 )
 
 // InboxHandler covers U-1, U-3, U-4, U-5, U-6.
 type InboxHandler struct {
-	svc *service.InboxService
+	svc port.InboxService
 }
 
 // NewInboxHandler creates an InboxHandler.
-func NewInboxHandler(svc *service.InboxService) *InboxHandler {
+func NewInboxHandler(svc port.InboxService) *InboxHandler {
 	return &InboxHandler{svc: svc}
 }
 
@@ -63,7 +63,7 @@ func (h *InboxHandler) List(c *gin.Context) {
 	unreadStr := c.Query("unread")
 	unreadOnly := strings.EqualFold(unreadStr, "true")
 
-	params := repo.ListInboxParams{
+	params := domain.ListInboxParams{
 		TenantID:   tID,
 		UserID:     uID,
 		UnreadOnly: unreadOnly,
@@ -72,7 +72,7 @@ func (h *InboxHandler) List(c *gin.Context) {
 	}
 
 	if cursor := c.Query("cursor"); cursor != "" {
-		decoded, err := repo.DecodeCursor(cursor)
+		decoded, err := domain.DecodeCursor(cursor)
 		if err != nil {
 			problemJSON(c, http.StatusBadRequest, "invalid_cursor", "")
 			return
@@ -90,7 +90,7 @@ func (h *InboxHandler) List(c *gin.Context) {
 	var nextCursor *string
 	if len(items) > limit {
 		last := items[limit-1]
-		enc := repo.EncodeCursor(last.CreatedAt, last.ID)
+		enc := domain.EncodeCursor(last.CreatedAt, last.ID)
 		nextCursor = &enc
 		items = items[:limit]
 	}

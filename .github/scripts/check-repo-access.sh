@@ -20,6 +20,8 @@ bad=$(grep -rniE --include='*.go' \
   | grep -v '^\./test/' \
   | grep -v '_test\.go:' \
   | grep -v '^\./internal/adapter/outbound/postgres/' \
+  | grep -v '^\./internal/core/domain/' \
+  | grep -v ':[[:space:]]*//' \
   || true)
 
 if [ -n "$bad" ]; then

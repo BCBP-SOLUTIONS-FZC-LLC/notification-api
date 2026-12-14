@@ -7,6 +7,7 @@ import (
 
 	"github.com/BCBP-SOLUTIONS-FZC-LLC/notification-api/internal/adapter/outbound/postgres"
 	"github.com/BCBP-SOLUTIONS-FZC-LLC/notification-api/internal/adapter/outbound/valkey"
+	domain "github.com/BCBP-SOLUTIONS-FZC-LLC/notification-api/internal/core/domain"
 	notifdomain "github.com/BCBP-SOLUTIONS-FZC-LLC/notification-common/pkg/domain"
 	notifevents "github.com/BCBP-SOLUTIONS-FZC-LLC/notification-common/pkg/notifevents"
 	pgcomdomain "github.com/BCBP-SOLUTIONS-FZC-LLC/platform-pgcommon/v2/pkg/domain"
@@ -18,14 +19,6 @@ import (
 // systemNamespace is the UUID v5 namespace for synthesised system-send event IDs.
 // Using the DNS namespace with a fixed seed makes the ID deterministic across retries.
 var systemNamespace = uuid.MustParse("6ba7b810-9dad-11d1-80b4-00c04fd430c8") // RFC 4122 DNS namespace
-
-// SystemSendRequest is the validated body for I-1.
-type SystemSendRequest struct {
-	TypeCode   string
-	TenantID   uuid.UUID
-	Recipients []uuid.UUID
-	Data       map[string]any
-}
 
 // SystemSendService handles POST /internal/v1/notifications/system (I-1).
 // Only types with system_send:true in the catalog are accepted.
@@ -63,7 +56,7 @@ var systemSendTypes = map[string]bool{
 
 // Execute inserts one notifications row per recipient and writes the outbox event.
 // Returns the count of rows written (or already existing via ON CONFLICT DO NOTHING).
-func (s *SystemSendService) Execute(ctx context.Context, req SystemSendRequest) (int, error) {
+func (s *SystemSendService) Execute(ctx context.Context, req domain.SystemSendRequest) (int, error) {
 	if !systemSendTypes[req.TypeCode] {
 		return 0, fmt.Errorf("invalid_type_code")
 	}
@@ -109,7 +102,7 @@ func (s *SystemSendService) writeRecipient(
 	gucCtx := pgcommon.WithGUCSet(ctx, pgcomdomain.GUCSet{TenantID: tenantIDStr, UserID: userID.String()})
 	err := pgcommon.RunInTx(gucCtx, s.pool, pgx.TxOptions{}, func(ctx context.Context, tx pgx.Tx) error {
 		var err error
-		inserted, err = s.inboxRepo.InsertIfNew(ctx, tx, repo.InsertParams{
+		inserted, err = s.inboxRepo.InsertIfNew(ctx, tx, domain.InsertParams{
 			ID:            notifID,
 			TenantID:      tenantID,
 			UserID:        userID,

@@ -11,7 +11,7 @@ import (
 	"github.com/BCBP-SOLUTIONS-FZC-LLC/notification-api/internal/adapter/outbound/userprofile"
 	"github.com/BCBP-SOLUTIONS-FZC-LLC/notification-api/internal/adapter/outbound/valkey"
 	"github.com/BCBP-SOLUTIONS-FZC-LLC/notification-api/internal/config"
-	"github.com/BCBP-SOLUTIONS-FZC-LLC/notification-api/internal/service"
+	"github.com/BCBP-SOLUTIONS-FZC-LLC/notification-api/internal/core/service"
 	"github.com/BCBP-SOLUTIONS-FZC-LLC/notification-common/pkg/addr"
 	"github.com/BCBP-SOLUTIONS-FZC-LLC/notification-common/pkg/catalog"
 	pgcommon "github.com/BCBP-SOLUTIONS-FZC-LLC/platform-pgcommon/v2/pkg/pgcommon"

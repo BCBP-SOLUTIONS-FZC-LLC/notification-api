@@ -25,7 +25,8 @@ import (
 	"github.com/BCBP-SOLUTIONS-FZC-LLC/notification-api/internal/adapter/outbound/ses"
 	"github.com/BCBP-SOLUTIONS-FZC-LLC/notification-api/internal/adapter/outbound/userprofile"
 	"github.com/BCBP-SOLUTIONS-FZC-LLC/notification-api/internal/adapter/outbound/valkey"
-	"github.com/BCBP-SOLUTIONS-FZC-LLC/notification-api/internal/service"
+	domain "github.com/BCBP-SOLUTIONS-FZC-LLC/notification-api/internal/core/domain"
+	"github.com/BCBP-SOLUTIONS-FZC-LLC/notification-api/internal/core/service"
 	gincommon "github.com/BCBP-SOLUTIONS-FZC-LLC/platform-gincommon/v2/pkg/gincommon"
 	pgcommon "github.com/BCBP-SOLUTIONS-FZC-LLC/platform-pgcommon/v2/pkg/pgcommon"
 	"github.com/alicebob/miniredis/v2"
@@ -642,7 +643,7 @@ func TestHTTP_ChatLinks_Relink_ThenConfirm_WithIntegration(t *testing.T) {
 	// Seed a user link in 'matched' state via rawPool
 	r := &repo.ChatRepo{}
 	userID := uuid.New()
-	integrations := []repo.ChatIntegration{}
+	integrations := []domain.ChatIntegration{}
 	_ = pgcommon.RunInTx(withTenantCtx(tenantID.String()), appPool, pgcommon.TxOptions{}, func(ctx context.Context, tx pgcommon.Tx) error {
 		var e error
 		integrations, e = r.ListIntegrations(ctx, tx, tenantID)

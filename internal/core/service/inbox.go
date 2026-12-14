@@ -8,6 +8,7 @@ import (
 	"github.com/BCBP-SOLUTIONS-FZC-LLC/notification-api/internal/adapter/outbound/metrics"
 	"github.com/BCBP-SOLUTIONS-FZC-LLC/notification-api/internal/adapter/outbound/postgres"
 	"github.com/BCBP-SOLUTIONS-FZC-LLC/notification-api/internal/adapter/outbound/valkey"
+	domain "github.com/BCBP-SOLUTIONS-FZC-LLC/notification-api/internal/core/domain"
 	notifevents "github.com/BCBP-SOLUTIONS-FZC-LLC/notification-common/pkg/notifevents"
 	pgcomdomain "github.com/BCBP-SOLUTIONS-FZC-LLC/platform-pgcommon/v2/pkg/domain"
 	pgcommon "github.com/BCBP-SOLUTIONS-FZC-LLC/platform-pgcommon/v2/pkg/pgcommon"
@@ -38,8 +39,8 @@ func NewInboxService(pool *pgcommon.Pool, unread valkey.UnreadStore, outboxRepo 
 
 // List returns a paginated inbox list. It runs inside a short transaction so
 // that RLS (app.tenant_id GUC) is enforced even on reads.
-func (s *InboxService) List(ctx context.Context, tenantID, userID string, p repo.ListInboxParams) ([]repo.Notification, error) {
-	var items []repo.Notification
+func (s *InboxService) List(ctx context.Context, tenantID, userID string, p domain.ListInboxParams) ([]domain.Notification, error) {
+	var items []domain.Notification
 	tID, _ := uuid.Parse(tenantID)
 	uID, _ := uuid.Parse(userID)
 	gucCtx := pgcommon.WithGUCSet(ctx, pgcomdomain.GUCSet{TenantID: tID.String(), UserID: uID.String()})

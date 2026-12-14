@@ -9,16 +9,17 @@ import (
 	"testing"
 
 	"github.com/BCBP-SOLUTIONS-FZC-LLC/notification-api/internal/adapter/outbound/postgres"
+	domain "github.com/BCBP-SOLUTIONS-FZC-LLC/notification-api/internal/core/domain"
 	pgcommon "github.com/BCBP-SOLUTIONS-FZC-LLC/platform-pgcommon/v2/pkg/pgcommon"
 	"github.com/google/uuid"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
 
-func seedChatIntegration(t *testing.T, appPool *pgcommon.Pool, rawPool *pgxpool.Pool, tenantID uuid.UUID, provider string) repo.ChatIntegration {
+func seedChatIntegration(t *testing.T, appPool *pgcommon.Pool, rawPool *pgxpool.Pool, tenantID uuid.UUID, provider string) domain.ChatIntegration {
 	t.Helper()
 	r := &repo.ChatRepo{}
-	ci := repo.ChatIntegration{
+	ci := domain.ChatIntegration{
 		ID:               uuid.New(),
 		TenantID:         tenantID,
 		Provider:         provider,
@@ -46,7 +47,7 @@ func TestChatRepo_ListIntegrations_ReturnsBoth(t *testing.T) {
 	seedChatIntegration(t, appPool, rawPool, tenantID, "teams")
 
 	ctx := withTenantCtx(tenantID.String())
-	var integrations []repo.ChatIntegration
+	var integrations []domain.ChatIntegration
 	err := pgcommon.RunInTx(ctx, appPool, pgcommon.TxOptions{}, func(ctx context.Context, tx pgcommon.Tx) error {
 		var e error
 		integrations, e = r.ListIntegrations(ctx, tx, tenantID)
@@ -113,7 +114,7 @@ func TestChatRepo_RevokeIntegration_MarksRevoked(t *testing.T) {
 	require.NoError(t, err)
 
 	// GetActiveIntegration must return nil after revocation
-	var active *repo.ChatIntegration
+	var active *domain.ChatIntegration
 	_ = pgcommon.RunInTx(ctx, appPool, pgcommon.TxOptions{}, func(ctx context.Context, tx pgcommon.Tx) error {
 		var e error
 		active, e = r.GetActiveIntegration(ctx, tx, tenantID, "slack")
@@ -140,7 +141,7 @@ func TestChatRepo_UpsertUserLinkStatus_CreatesLink(t *testing.T) {
 	require.NoError(t, err)
 
 	// Verify link exists
-	var links []repo.ChatUserLink
+	var links []domain.ChatUserLink
 	_ = pgcommon.RunInTx(ctx, appPool, pgcommon.TxOptions{}, func(ctx context.Context, tx pgcommon.Tx) error {
 		var e error
 		links, e = r.GetUserLinksByTenantUser(ctx, tx, tenantID, userID)
@@ -226,7 +227,7 @@ func TestChatRepo_UnlinkUser_SetsUnlinked(t *testing.T) {
 	})
 	require.NoError(t, err)
 
-	var links []repo.ChatUserLink
+	var links []domain.ChatUserLink
 	_ = pgcommon.RunInTx(ctx, appPool, pgcommon.TxOptions{}, func(ctx context.Context, tx pgcommon.Tx) error {
 		var e error
 		links, e = r.GetUserLinksByTenantUser(ctx, tx, tenantID, userID)
@@ -273,7 +274,7 @@ func TestChatRepo_GetIntegrationByExternalID_Found(t *testing.T) {
 
 	// Use tenant-scoped context so RLS passes
 	ctx := withTenantCtx(tenantID.String())
-	var found *repo.ChatIntegration
+	var found *domain.ChatIntegration
 	err := pgcommon.RunInTx(ctx, appPool, pgcommon.TxOptions{}, func(ctx context.Context, tx pgcommon.Tx) error {
 		var e error
 		found, e = r.GetIntegrationByExternalID(ctx, tx, "slack", ci.ExternalTenantID)
@@ -295,7 +296,7 @@ func TestChatRepo_GetActiveIntegration_Found(t *testing.T) {
 	ci := seedChatIntegration(t, appPool, rawPool, tenantID, "teams")
 
 	ctx := withTenantCtx(tenantID.String())
-	var found *repo.ChatIntegration
+	var found *domain.ChatIntegration
 	err := pgcommon.RunInTx(ctx, appPool, pgcommon.TxOptions{}, func(ctx context.Context, tx pgcommon.Tx) error {
 		var e error
 		found, e = r.GetActiveIntegration(ctx, tx, tenantID, "teams")
@@ -345,7 +346,7 @@ func TestChatRepo_GetUserLink_NotFound_ReturnsNil(t *testing.T) {
 	seedChatIntegration(t, appPool, rawPool, tenantID, "slack")
 
 	ctx := withTenantCtx(tenantID.String())
-	var link *repo.ChatUserLink
+	var link *domain.ChatUserLink
 	err := pgcommon.RunInTx(ctx, appPool, pgcommon.TxOptions{}, func(ctx context.Context, tx pgcommon.Tx) error {
 		var e error
 		link, e = r.GetUserLink(ctx, tx, tenantID, uuid.New(), "slack")
@@ -370,7 +371,7 @@ func TestChatRepo_GetUserLink_Found_ReturnsLink(t *testing.T) {
 		return r.UpsertUserLinkStatus(ctx, tx, tenantID, userID, ci.ID, "matched")
 	})
 
-	var link *repo.ChatUserLink
+	var link *domain.ChatUserLink
 	err := pgcommon.RunInTx(ctx, appPool, pgcommon.TxOptions{}, func(ctx context.Context, tx pgcommon.Tx) error {
 		var e error
 		link, e = r.GetUserLink(ctx, tx, tenantID, userID, "teams")

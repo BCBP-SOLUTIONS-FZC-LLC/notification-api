@@ -20,7 +20,7 @@ import (
 	"github.com/BCBP-SOLUTIONS-FZC-LLC/notification-api/internal/adapter/outbound/ses"
 	"github.com/BCBP-SOLUTIONS-FZC-LLC/notification-api/internal/adapter/outbound/userprofile"
 	"github.com/BCBP-SOLUTIONS-FZC-LLC/notification-api/internal/adapter/outbound/valkey"
-	"github.com/BCBP-SOLUTIONS-FZC-LLC/notification-api/internal/service"
+	"github.com/BCBP-SOLUTIONS-FZC-LLC/notification-api/internal/core/service"
 	gincommon "github.com/BCBP-SOLUTIONS-FZC-LLC/platform-gincommon/v2/pkg/gincommon"
 	"github.com/alicebob/miniredis/v2"
 	"github.com/gin-gonic/gin"

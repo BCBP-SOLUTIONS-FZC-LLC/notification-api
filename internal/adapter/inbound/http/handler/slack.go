@@ -7,7 +7,8 @@ import (
 	"github.com/BCBP-SOLUTIONS-FZC-LLC/notification-api/internal/adapter/inbound/http/middleware"
 	"github.com/BCBP-SOLUTIONS-FZC-LLC/notification-api/internal/adapter/outbound/metrics"
 	"github.com/BCBP-SOLUTIONS-FZC-LLC/notification-api/internal/adapter/outbound/postgres"
-	"github.com/BCBP-SOLUTIONS-FZC-LLC/notification-api/internal/service"
+	domain "github.com/BCBP-SOLUTIONS-FZC-LLC/notification-api/internal/core/domain"
+	"github.com/BCBP-SOLUTIONS-FZC-LLC/notification-api/internal/core/port"
 	pgcommon "github.com/BCBP-SOLUTIONS-FZC-LLC/platform-pgcommon/v2/pkg/pgcommon"
 	"github.com/gin-gonic/gin"
 	"github.com/google/uuid"
@@ -17,11 +18,11 @@ import (
 type SlackHandler struct {
 	pool     *pgcommon.Pool
 	chatRepo *repo.ChatRepo
-	svc      *service.SlackService
+	svc      port.SlackService
 }
 
 // NewSlackHandler creates a SlackHandler.
-func NewSlackHandler(pool *pgcommon.Pool, svc *service.SlackService) *SlackHandler {
+func NewSlackHandler(pool *pgcommon.Pool, svc port.SlackService) *SlackHandler {
 	return &SlackHandler{pool: pool, chatRepo: &repo.ChatRepo{}, svc: svc}
 }
 
@@ -36,7 +37,7 @@ func (h *SlackHandler) ListIntegrations(c *gin.Context) {
 	tID, _ := uuid.Parse(tenantID)
 	ctx := c.Request.Context()
 
-	var integrations []repo.ChatIntegration
+	var integrations []domain.ChatIntegration
 	if err := runInTxTenantOnly(ctx, h.pool, tenantID, func(ctx context.Context, tx pgcommon.Tx) error {
 		var err error
 		integrations, err = h.chatRepo.ListIntegrations(ctx, tx, tID)

@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/BCBP-SOLUTIONS-FZC-LLC/notification-api/internal/adapter/outbound/postgres"
+	domain "github.com/BCBP-SOLUTIONS-FZC-LLC/notification-api/internal/core/domain"
 	pgcommon "github.com/BCBP-SOLUTIONS-FZC-LLC/platform-pgcommon/v2/pkg/pgcommon"
 	"github.com/google/uuid"
 	"github.com/stretchr/testify/assert"
@@ -23,7 +24,7 @@ func TestDeliveryRepo_GetByID_NotFound_ReturnsNil(t *testing.T) {
 
 	tenantID := uuid.New()
 	ctx := withTenantCtx(tenantID.String())
-	var delivery *repo.Delivery
+	var delivery *domain.Delivery
 	err := pgcommon.RunInTx(ctx, appPool, pgcommon.TxOptions{}, func(ctx context.Context, tx pgcommon.Tx) error {
 		var e error
 		delivery, e = r.GetByID(ctx, tx, tenantID, uuid.New())
@@ -58,7 +59,7 @@ func TestDeliveryRepo_GetByID_Found_ReturnsDelivery(t *testing.T) {
 	})
 	require.NoError(t, err)
 
-	var delivery *repo.Delivery
+	var delivery *domain.Delivery
 	err = pgcommon.RunInTx(ctx, appPool, pgcommon.TxOptions{}, func(ctx context.Context, tx pgcommon.Tx) error {
 		var e error
 		delivery, e = r.GetByID(ctx, tx, tenantID, deliveryID)

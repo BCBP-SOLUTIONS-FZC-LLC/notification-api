@@ -7,6 +7,7 @@ import (
 	"github.com/BCBP-SOLUTIONS-FZC-LLC/notification-api/internal/adapter/inbound/http/middleware"
 	"github.com/BCBP-SOLUTIONS-FZC-LLC/notification-api/internal/adapter/outbound/postgres"
 	"github.com/BCBP-SOLUTIONS-FZC-LLC/notification-api/internal/adapter/outbound/userprofile"
+	domain "github.com/BCBP-SOLUTIONS-FZC-LLC/notification-api/internal/core/domain"
 	pgcommon "github.com/BCBP-SOLUTIONS-FZC-LLC/platform-pgcommon/v2/pkg/pgcommon"
 	"github.com/gin-gonic/gin"
 	"github.com/google/uuid"
@@ -88,7 +89,7 @@ func (h *ChannelsHandler) Channels(c *gin.Context) {
 
 	if nc.Email != nil && *nc.Email != "" {
 		hash := h.addrHasher.Email(*nc.Email)
-		var suppResult repo.SuppressionResult
+		var suppResult domain.SuppressionResult
 		// Suppression table has no RLS — no GUC needed.
 		_ = runInTxNoGUC(ctx, h.pool, func(ctx context.Context, tx pgcommon.Tx) error {
 			var e error
@@ -132,12 +133,12 @@ func (h *ChannelsHandler) Channels(c *gin.Context) {
 			return err
 		}
 
-		intByProvider := map[string]*repo.ChatIntegration{}
+		intByProvider := map[string]*domain.ChatIntegration{}
 		for i := range integrations {
 			v := integrations[i]
 			intByProvider[v.Provider] = &v
 		}
-		linkByProvider := map[string]*repo.ChatUserLink{}
+		linkByProvider := map[string]*domain.ChatUserLink{}
 		for i := range links {
 			l := links[i]
 			for _, ci := range integrations {

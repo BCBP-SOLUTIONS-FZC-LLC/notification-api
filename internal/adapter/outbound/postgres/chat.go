@@ -2,50 +2,25 @@ package repo
 
 import (
 	"context"
-	"time"
+
+	domain "github.com/BCBP-SOLUTIONS-FZC-LLC/notification-api/internal/core/domain"
 
 	pgcommon "github.com/BCBP-SOLUTIONS-FZC-LLC/platform-pgcommon/v2/pkg/pgcommon"
 	"github.com/google/uuid"
 )
 
-// ChatIntegration is a row from chat_integrations.
-type ChatIntegration struct {
-	ID                uuid.UUID
-	TenantID          uuid.UUID
-	Provider          string // "slack" or "teams"
-	ExternalTenantID  string
-	SecretPath        *string
-	DefaultChannelRef *string
-	State             string // "active", "revoked", "error"
-	InstalledBy       uuid.UUID
-	InstalledAt       time.Time
-	RevokedAt         *time.Time
-}
-
-// ChatUserLink is a row from chat_user_links.
-type ChatUserLink struct {
-	ID              uuid.UUID
-	TenantID        uuid.UUID
-	UserID          uuid.UUID
-	IntegrationID   uuid.UUID
-	ExternalUserID  string
-	ConversationRef []byte // raw JSONB
-	Status          string // "matched","confirmed","unlinked","unavailable"
-	UpdatedAt       time.Time
-}
-
 // ChatRepo handles database operations for chat_integrations and chat_user_links.
 type ChatRepo struct{}
 
 // GetActiveIntegration returns the active integration for a provider, or nil if none.
-func (r *ChatRepo) GetActiveIntegration(ctx context.Context, tx pgcommon.Tx, tenantID uuid.UUID, provider string) (*ChatIntegration, error) {
+func (r *ChatRepo) GetActiveIntegration(ctx context.Context, tx pgcommon.Tx, tenantID uuid.UUID, provider string) (*domain.ChatIntegration, error) {
 	const sql = `
 SELECT id, tenant_id, provider, external_tenant_id, secret_path,
        default_channel_ref, state, installed_by, installed_at, revoked_at
 FROM   chat_integrations
 WHERE  tenant_id = $1 AND provider = $2 AND state = 'active'
 `
-	var ci ChatIntegration
+	var ci domain.ChatIntegration
 	err := tx.QueryRow(ctx, sql, tenantID, provider).Scan(
 		&ci.ID, &ci.TenantID, &ci.Provider, &ci.ExternalTenantID, &ci.SecretPath,
 		&ci.DefaultChannelRef, &ci.State, &ci.InstalledBy, &ci.InstalledAt, &ci.RevokedAt,
@@ -58,14 +33,14 @@ WHERE  tenant_id = $1 AND provider = $2 AND state = 'active'
 
 // GetIntegrationByExternalID looks up a chat integration by the provider's
 // external tenant ID (Slack team_id or Entra tenant ID). Used in callback handlers.
-func (r *ChatRepo) GetIntegrationByExternalID(ctx context.Context, tx pgcommon.Tx, provider, externalTenantID string) (*ChatIntegration, error) {
+func (r *ChatRepo) GetIntegrationByExternalID(ctx context.Context, tx pgcommon.Tx, provider, externalTenantID string) (*domain.ChatIntegration, error) {
 	const sql = `
 SELECT id, tenant_id, provider, external_tenant_id, secret_path,
        default_channel_ref, state, installed_by, installed_at, revoked_at
 FROM   chat_integrations
 WHERE  provider = $1 AND external_tenant_id = $2 AND state = 'active'
 `
-	var ci ChatIntegration
+	var ci domain.ChatIntegration
 	err := tx.QueryRow(ctx, sql, provider, externalTenantID).Scan(
 		&ci.ID, &ci.TenantID, &ci.Provider, &ci.ExternalTenantID, &ci.SecretPath,
 		&ci.DefaultChannelRef, &ci.State, &ci.InstalledBy, &ci.InstalledAt, &ci.RevokedAt,
@@ -78,7 +53,7 @@ WHERE  provider = $1 AND external_tenant_id = $2 AND state = 'active'
 
 // ListIntegrations returns all integrations (any state) for a tenant.
 // Returns one row per provider at most.
-func (r *ChatRepo) ListIntegrations(ctx context.Context, tx pgcommon.Tx, tenantID uuid.UUID) ([]ChatIntegration, error) {
+func (r *ChatRepo) ListIntegrations(ctx context.Context, tx pgcommon.Tx, tenantID uuid.UUID) ([]domain.ChatIntegration, error) {
 	const sql = `
 SELECT id, tenant_id, provider, external_tenant_id, secret_path,
        default_channel_ref, state, installed_by, installed_at, revoked_at
@@ -92,9 +67,9 @@ ORDER  BY provider
 	}
 	defer rows.Close()
 
-	var items []ChatIntegration
+	var items []domain.ChatIntegration
 	for rows.Next() {
-		var ci ChatIntegration
+		var ci domain.ChatIntegration
 		if err := rows.Scan(
 			&ci.ID, &ci.TenantID, &ci.Provider, &ci.ExternalTenantID, &ci.SecretPath,
 			&ci.DefaultChannelRef, &ci.State, &ci.InstalledBy, &ci.InstalledAt, &ci.RevokedAt,
@@ -107,7 +82,7 @@ ORDER  BY provider
 }
 
 // InsertIntegration inserts a new chat integration row.
-func (r *ChatRepo) InsertIntegration(ctx context.Context, tx pgcommon.Tx, ci ChatIntegration) error {
+func (r *ChatRepo) InsertIntegration(ctx context.Context, tx pgcommon.Tx, ci domain.ChatIntegration) error {
 	const sql = `
 INSERT INTO chat_integrations
     (id, tenant_id, provider, external_tenant_id, secret_path,
@@ -148,7 +123,7 @@ WHERE  tenant_id = $2 AND provider = $3 AND state = 'active'
 }
 
 // GetUserLink returns the chat link for a (user, provider) pair, or nil if none.
-func (r *ChatRepo) GetUserLink(ctx context.Context, tx pgcommon.Tx, tenantID, userID uuid.UUID, provider string) (*ChatUserLink, error) {
+func (r *ChatRepo) GetUserLink(ctx context.Context, tx pgcommon.Tx, tenantID, userID uuid.UUID, provider string) (*domain.ChatUserLink, error) {
 	const sql = `
 SELECT ul.id, ul.tenant_id, ul.user_id, ul.integration_id,
        ul.external_user_id, ul.conversation_ref, ul.status, ul.updated_at
@@ -156,7 +131,7 @@ FROM   chat_user_links ul
 JOIN   chat_integrations ci ON ci.id = ul.integration_id
 WHERE  ul.tenant_id = $1 AND ul.user_id = $2 AND ci.provider = $3 AND ci.state = 'active'
 `
-	var ul ChatUserLink
+	var ul domain.ChatUserLink
 	err := tx.QueryRow(ctx, sql, tenantID, userID, provider).Scan(
 		&ul.ID, &ul.TenantID, &ul.UserID, &ul.IntegrationID,
 		&ul.ExternalUserID, &ul.ConversationRef, &ul.Status, &ul.UpdatedAt,
@@ -169,7 +144,7 @@ WHERE  ul.tenant_id = $1 AND ul.user_id = $2 AND ci.provider = $3 AND ci.state =
 
 // GetUserLinksByTenantUser returns all chat links for a user (across providers).
 // Used by U-9 channel status.
-func (r *ChatRepo) GetUserLinksByTenantUser(ctx context.Context, tx pgcommon.Tx, tenantID, userID uuid.UUID) ([]ChatUserLink, error) {
+func (r *ChatRepo) GetUserLinksByTenantUser(ctx context.Context, tx pgcommon.Tx, tenantID, userID uuid.UUID) ([]domain.ChatUserLink, error) {
 	const sql = `
 SELECT ul.id, ul.tenant_id, ul.user_id, ul.integration_id,
        ul.external_user_id, ul.conversation_ref, ul.status, ul.updated_at
@@ -183,9 +158,9 @@ WHERE  ul.tenant_id = $1 AND ul.user_id = $2
 	}
 	defer rows.Close()
 
-	var items []ChatUserLink
+	var items []domain.ChatUserLink
 	for rows.Next() {
-		var ul ChatUserLink
+		var ul domain.ChatUserLink
 		if err := rows.Scan(
 			&ul.ID, &ul.TenantID, &ul.UserID, &ul.IntegrationID,
 			&ul.ExternalUserID, &ul.ConversationRef, &ul.Status, &ul.UpdatedAt,

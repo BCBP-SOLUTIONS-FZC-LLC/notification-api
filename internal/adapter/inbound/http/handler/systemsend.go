@@ -3,7 +3,8 @@ package handler
 import (
 	"net/http"
 
-	"github.com/BCBP-SOLUTIONS-FZC-LLC/notification-api/internal/service"
+	"github.com/BCBP-SOLUTIONS-FZC-LLC/notification-api/internal/core/domain"
+	"github.com/BCBP-SOLUTIONS-FZC-LLC/notification-api/internal/core/port"
 	"github.com/gin-gonic/gin"
 	"github.com/google/uuid"
 )
@@ -11,11 +12,11 @@ import (
 // SystemSendHandler covers I-1 (POST /internal/v1/notifications/system).
 // Admission is by Istio AuthorizationPolicy (notification-jobs SA only); no JWT check here.
 type SystemSendHandler struct {
-	svc *service.SystemSendService
+	svc port.SystemSendService
 }
 
 // NewSystemSendHandler creates a SystemSendHandler.
-func NewSystemSendHandler(svc *service.SystemSendService) *SystemSendHandler {
+func NewSystemSendHandler(svc port.SystemSendService) *SystemSendHandler {
 	return &SystemSendHandler{svc: svc}
 }
 
@@ -54,7 +55,7 @@ func (h *SystemSendHandler) Send(c *gin.Context) {
 		recipients = append(recipients, uid)
 	}
 
-	req := service.SystemSendRequest{
+	req := domain.SystemSendRequest{
 		TypeCode:   body.TypeCode,
 		TenantID:   tenantID,
 		Recipients: recipients,

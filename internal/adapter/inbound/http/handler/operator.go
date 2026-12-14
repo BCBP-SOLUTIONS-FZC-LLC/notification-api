@@ -10,6 +10,7 @@ import (
 	"github.com/BCBP-SOLUTIONS-FZC-LLC/notification-api/internal/adapter/outbound/metrics"
 	"github.com/BCBP-SOLUTIONS-FZC-LLC/notification-api/internal/adapter/outbound/postgres"
 	"github.com/BCBP-SOLUTIONS-FZC-LLC/notification-api/internal/adapter/outbound/ses"
+	domain "github.com/BCBP-SOLUTIONS-FZC-LLC/notification-api/internal/core/domain"
 	notifdomain "github.com/BCBP-SOLUTIONS-FZC-LLC/notification-common/pkg/domain"
 	ncstore "github.com/BCBP-SOLUTIONS-FZC-LLC/notification-common/pkg/store"
 	pgcommon "github.com/BCBP-SOLUTIONS-FZC-LLC/platform-pgcommon/v2/pkg/pgcommon"
@@ -119,7 +120,7 @@ func (h *OperatorHandler) Resend(c *gin.Context) {
 
 	ctx := c.Request.Context()
 
-	var delivery *repo.Delivery
+	var delivery *domain.Delivery
 	if err := runInTxTenantOnly(ctx, h.pool, tenantIDStr, func(ctx context.Context, tx pgcommon.Tx) error {
 		var e error
 		delivery, e = h.deliveryRepo.GetByID(ctx, tx, tenantID, deliveryID)
@@ -184,7 +185,7 @@ func (h *OperatorHandler) GetSuppression(c *gin.Context) {
 	}
 
 	hash := h.addrHasher.Email(address)
-	var result repo.SuppressionResult
+	var result domain.SuppressionResult
 	// Suppression table has no RLS — no GUC needed.
 	if err := runInTxNoGUC(c.Request.Context(), h.pool, func(ctx context.Context, tx pgcommon.Tx) error {
 		var err error
@@ -228,7 +229,7 @@ func (h *OperatorHandler) DeleteSuppression(c *gin.Context) {
 	ctx := c.Request.Context()
 	log := logger.FromGin(c)
 
-	var priorResult repo.SuppressionResult
+	var priorResult domain.SuppressionResult
 	// Suppression table has no RLS — no GUC needed.
 	if err := runInTxNoGUC(ctx, h.pool, func(ctx context.Context, tx pgcommon.Tx) error {
 		found, err := h.suppRepo.Find(ctx, tx, hash)

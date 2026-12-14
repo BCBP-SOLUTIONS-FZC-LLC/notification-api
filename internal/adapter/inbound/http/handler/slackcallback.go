@@ -5,17 +5,17 @@ import (
 	"net/http"
 
 	"github.com/BCBP-SOLUTIONS-FZC-LLC/notification-api/internal/adapter/outbound/metrics"
-	"github.com/BCBP-SOLUTIONS-FZC-LLC/notification-api/internal/service"
+	"github.com/BCBP-SOLUTIONS-FZC-LLC/notification-api/internal/core/port"
 	"github.com/gin-gonic/gin"
 )
 
 // SlackCallbackHandler covers CB-1 (POST /hooks/slack/events).
 type SlackCallbackHandler struct {
-	svc *service.SlackService
+	svc port.SlackService
 }
 
 // NewSlackCallbackHandler creates a SlackCallbackHandler.
-func NewSlackCallbackHandler(svc *service.SlackService) *SlackCallbackHandler {
+func NewSlackCallbackHandler(svc port.SlackService) *SlackCallbackHandler {
 	return &SlackCallbackHandler{svc: svc}
 }
 

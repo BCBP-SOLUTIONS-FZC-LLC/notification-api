@@ -4,44 +4,31 @@ import (
 	"context"
 	"time"
 
+	domain "github.com/BCBP-SOLUTIONS-FZC-LLC/notification-api/internal/core/domain"
 	pgcommon "github.com/BCBP-SOLUTIONS-FZC-LLC/platform-pgcommon/v2/pkg/pgcommon"
 	"github.com/google/uuid"
 )
-
-// TenantNotificationSettings mirrors the tenant_notification_settings row.
-type TenantNotificationSettings struct {
-	TenantID             uuid.UUID
-	AllowedChannels      []string
-	ExternalContentLevel *string
-	RecordVersion        int64
-	UpdatedBy            *uuid.UUID
-	UpdatedAt            time.Time
-}
-
-// DefaultAllowedChannels are the channels enabled for a new tenant that has
-// never changed its settings (D-78). The in_app channel is always required.
-var DefaultAllowedChannels = []string{"email", "in_app", "push", "slack", "teams"}
 
 // SettingsRepo handles database operations for tenant_notification_settings.
 type SettingsRepo struct{}
 
 // Get returns the tenant settings row, or the defaults when no row exists.
-func (r *SettingsRepo) Get(ctx context.Context, tx pgcommon.Tx, tenantID uuid.UUID) (*TenantNotificationSettings, error) {
+func (r *SettingsRepo) Get(ctx context.Context, tx pgcommon.Tx, tenantID uuid.UUID) (*domain.TenantNotificationSettings, error) {
 	const sql = `
 SELECT tenant_id, allowed_channels, external_content_level,
        record_version, updated_by, updated_at
 FROM   tenant_notification_settings
 WHERE  tenant_id = $1
 `
-	var s TenantNotificationSettings
+	var s domain.TenantNotificationSettings
 	err := tx.QueryRow(ctx, sql, tenantID).Scan(
 		&s.TenantID, &s.AllowedChannels, &s.ExternalContentLevel,
 		&s.RecordVersion, &s.UpdatedBy, &s.UpdatedAt,
 	)
 	if err == pgcommon.ErrNoRows {
-		return &TenantNotificationSettings{
+		return &domain.TenantNotificationSettings{
 			TenantID:        tenantID,
-			AllowedChannels: DefaultAllowedChannels,
+			AllowedChannels: domain.DefaultAllowedChannels,
 			RecordVersion:   0,
 			UpdatedAt:       time.Time{},
 		}, nil

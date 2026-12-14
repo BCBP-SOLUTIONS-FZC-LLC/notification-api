@@ -7,7 +7,7 @@ import (
 	"github.com/BCBP-SOLUTIONS-FZC-LLC/notification-api/internal/adapter/inbound/http/middleware"
 	"github.com/BCBP-SOLUTIONS-FZC-LLC/notification-api/internal/adapter/outbound/metrics"
 	"github.com/BCBP-SOLUTIONS-FZC-LLC/notification-api/internal/adapter/outbound/postgres"
-	"github.com/BCBP-SOLUTIONS-FZC-LLC/notification-api/internal/service"
+	"github.com/BCBP-SOLUTIONS-FZC-LLC/notification-api/internal/core/port"
 	pgcommon "github.com/BCBP-SOLUTIONS-FZC-LLC/platform-pgcommon/v2/pkg/pgcommon"
 	"github.com/gin-gonic/gin"
 	"github.com/google/uuid"
@@ -17,11 +17,11 @@ import (
 type TeamsHandler struct {
 	pool     *pgcommon.Pool
 	chatRepo *repo.ChatRepo
-	svc      *service.TeamsService
+	svc      port.TeamsService
 }
 
 // NewTeamsHandler creates a TeamsHandler.
-func NewTeamsHandler(pool *pgcommon.Pool, svc *service.TeamsService) *TeamsHandler {
+func NewTeamsHandler(pool *pgcommon.Pool, svc port.TeamsService) *TeamsHandler {
 	return &TeamsHandler{pool: pool, chatRepo: &repo.ChatRepo{}, svc: svc}
 }
 

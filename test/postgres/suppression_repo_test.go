@@ -11,6 +11,7 @@ import (
 	"testing"
 
 	"github.com/BCBP-SOLUTIONS-FZC-LLC/notification-api/internal/adapter/outbound/postgres"
+	domain "github.com/BCBP-SOLUTIONS-FZC-LLC/notification-api/internal/core/domain"
 	pgcommon "github.com/BCBP-SOLUTIONS-FZC-LLC/platform-pgcommon/v2/pkg/pgcommon"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/stretchr/testify/assert"
@@ -45,7 +46,7 @@ func TestSuppressionRepo_Find_ReturnsSuppressed(t *testing.T) {
 	hash := hashEmail("bounce@example.com", hmacKey)
 	seedSuppression(t, rawPool, hash, "hard_bounce")
 
-	var result repo.SuppressionResult
+	var result domain.SuppressionResult
 	err := pgcommon.RunInTx(context.Background(), appPool, pgcommon.TxOptions{}, func(ctx context.Context, tx pgcommon.Tx) error {
 		var e error
 		result, e = r.Find(ctx, tx, hash)
@@ -65,7 +66,7 @@ func TestSuppressionRepo_Find_ReturnsNotSuppressed(t *testing.T) {
 	const hmacKey = "test-hmac-key-for-suppression-tests"
 	hash := hashEmail("clean@example.com", hmacKey)
 
-	var result repo.SuppressionResult
+	var result domain.SuppressionResult
 	err := pgcommon.RunInTx(context.Background(), appPool, pgcommon.TxOptions{}, func(ctx context.Context, tx pgcommon.Tx) error {
 		var e error
 		result, e = r.Find(ctx, tx, hash)
@@ -92,7 +93,7 @@ func TestSuppressionRepo_Remove_DeletesSuppression(t *testing.T) {
 	require.NoError(t, err)
 
 	// Verify gone
-	var result repo.SuppressionResult
+	var result domain.SuppressionResult
 	_ = pgcommon.RunInTx(context.Background(), appPool, pgcommon.TxOptions{}, func(ctx context.Context, tx pgcommon.Tx) error {
 		var e error
 		result, e = r.Find(ctx, tx, hash)

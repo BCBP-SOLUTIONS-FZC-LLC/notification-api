@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/BCBP-SOLUTIONS-FZC-LLC/notification-api/internal/adapter/outbound/postgres"
+	domain "github.com/BCBP-SOLUTIONS-FZC-LLC/notification-api/internal/core/domain"
 	pgcommon "github.com/BCBP-SOLUTIONS-FZC-LLC/platform-pgcommon/v2/pkg/pgcommon"
 	"github.com/google/uuid"
 	"github.com/stretchr/testify/assert"
@@ -26,9 +27,9 @@ func TestInboxRepo_List_ReturnsSeededNotification(t *testing.T) {
 	n := seedNotification(t, rawPool, tenantID, userID)
 
 	ctx := withTenantCtx(tenantID.String())
-	params := repo.ListInboxParams{TenantID: tenantID, UserID: userID, Limit: 10}
+	params := domain.ListInboxParams{TenantID: tenantID, UserID: userID, Limit: 10}
 
-	var items []repo.Notification
+	var items []domain.Notification
 	err := pgcommon.RunInTx(ctx, appPool, pgcommon.TxOptions{}, func(ctx context.Context, tx pgcommon.Tx) error {
 		var e error
 		items, e = r.List(ctx, tx, params)
@@ -52,9 +53,9 @@ func TestInboxRepo_List_WrongUser_ReturnsEmpty(t *testing.T) {
 	seedNotification(t, rawPool, tenantID, userID)
 
 	ctx := withTenantCtx(tenantID.String())
-	params := repo.ListInboxParams{TenantID: tenantID, UserID: uuid.New(), Limit: 10}
+	params := domain.ListInboxParams{TenantID: tenantID, UserID: uuid.New(), Limit: 10}
 
-	var items []repo.Notification
+	var items []domain.Notification
 	err := pgcommon.RunInTx(ctx, appPool, pgcommon.TxOptions{}, func(ctx context.Context, tx pgcommon.Tx) error {
 		var e error
 		items, e = r.List(ctx, tx, params)
@@ -111,10 +112,10 @@ func TestInboxRepo_MarkRead_SetsReadAt(t *testing.T) {
 	require.NoError(t, err)
 
 	// Verify: list should still return it (archived_at is nil)
-	var items []repo.Notification
+	var items []domain.Notification
 	_ = pgcommon.RunInTx(ctx, appPool, pgcommon.TxOptions{}, func(ctx context.Context, tx pgcommon.Tx) error {
 		var e error
-		items, e = r.List(ctx, tx, repo.ListInboxParams{TenantID: tenantID, UserID: userID, Limit: 10})
+		items, e = r.List(ctx, tx, domain.ListInboxParams{TenantID: tenantID, UserID: userID, Limit: 10})
 		return e
 	})
 	require.Len(t, items, 1)
@@ -177,10 +178,10 @@ func TestInboxRepo_Archive_SetsArchivedAt(t *testing.T) {
 	assert.False(t, archivedAgain, "already-archived notification → false (idempotent)")
 
 	// Default list (archived_at IS NULL) no longer includes it
-	var items []repo.Notification
+	var items []domain.Notification
 	_ = pgcommon.RunInTx(ctx, appPool, pgcommon.TxOptions{}, func(ctx context.Context, tx pgcommon.Tx) error {
 		var e error
-		items, e = r.List(ctx, tx, repo.ListInboxParams{TenantID: tenantID, UserID: userID, Limit: 10})
+		items, e = r.List(ctx, tx, domain.ListInboxParams{TenantID: tenantID, UserID: userID, Limit: 10})
 		return e
 	})
 	assert.Empty(t, items, "archived notification must be hidden from default list")
@@ -197,7 +198,7 @@ func TestInboxRepo_GetForUpdate_NotFound_ReturnsNil(t *testing.T) {
 	userID := uuid.New()
 	ctx := withTenantCtx(tenantID.String())
 
-	var notif *repo.Notification
+	var notif *domain.Notification
 	err := pgcommon.RunInTx(ctx, appPool, pgcommon.TxOptions{}, func(ctx context.Context, tx pgcommon.Tx) error {
 		var e error
 		notif, e = r.GetForUpdate(ctx, tx, tenantID, userID, uuid.New())
@@ -219,10 +220,10 @@ func TestInboxRepo_List_CategoryFilter_ReturnsMatchingOnly(t *testing.T) {
 	seedNotification(t, rawPool, tenantID, userID) // type_code "work.task_assigned" → category "work"
 
 	ctx := withTenantCtx(tenantID.String())
-	var items []repo.Notification
+	var items []domain.Notification
 	_ = pgcommon.RunInTx(ctx, appPool, pgcommon.TxOptions{}, func(ctx context.Context, tx pgcommon.Tx) error {
 		var e error
-		items, e = r.List(ctx, tx, repo.ListInboxParams{
+		items, e = r.List(ctx, tx, domain.ListInboxParams{
 			TenantID: tenantID, UserID: userID,
 			Category: "work", Limit: 10,
 		})
@@ -232,7 +233,7 @@ func TestInboxRepo_List_CategoryFilter_ReturnsMatchingOnly(t *testing.T) {
 
 	_ = pgcommon.RunInTx(ctx, appPool, pgcommon.TxOptions{}, func(ctx context.Context, tx pgcommon.Tx) error {
 		var e error
-		items, e = r.List(ctx, tx, repo.ListInboxParams{
+		items, e = r.List(ctx, tx, domain.ListInboxParams{
 			TenantID: tenantID, UserID: userID,
 			Category: "billing", Limit: 10,
 		})
@@ -259,20 +260,20 @@ func TestInboxRepo_List_Cursor_Pagination(t *testing.T) {
 
 	// Page 1: limit=2 → repo returns limit+1=3 rows so caller can detect next page.
 	// (The handler slices to limit and encodes cursor from the extra row.)
-	var page1 []repo.Notification
+	var page1 []domain.Notification
 	_ = pgcommon.RunInTx(ctx, appPool, pgcommon.TxOptions{}, func(ctx context.Context, tx pgcommon.Tx) error {
 		var e error
-		page1, e = r.List(ctx, tx, repo.ListInboxParams{TenantID: tenantID, UserID: userID, Limit: 2})
+		page1, e = r.List(ctx, tx, domain.ListInboxParams{TenantID: tenantID, UserID: userID, Limit: 2})
 		return e
 	})
 	// Repo returns limit+1 (3 items) so the handler layer can detect there is a next page.
 	require.True(t, len(page1) >= 2, "must return at least 2 items")
 	// Encode cursor from the last item that fits on page 1 (index 1).
-	cursor := repo.InboxCursor{CreatedAt: page1[1].CreatedAt, ID: page1[1].ID}
-	var page2 []repo.Notification
+	cursor := domain.InboxCursor{CreatedAt: page1[1].CreatedAt, ID: page1[1].ID}
+	var page2 []domain.Notification
 	_ = pgcommon.RunInTx(ctx, appPool, pgcommon.TxOptions{}, func(ctx context.Context, tx pgcommon.Tx) error {
 		var e error
-		page2, e = r.List(ctx, tx, repo.ListInboxParams{
+		page2, e = r.List(ctx, tx, domain.ListInboxParams{
 			TenantID: tenantID, UserID: userID, Limit: 2, Cursor: &cursor,
 		})
 		return e

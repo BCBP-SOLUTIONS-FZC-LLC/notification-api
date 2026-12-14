@@ -10,7 +10,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/BCBP-SOLUTIONS-FZC-LLC/notification-api/internal/service"
+	"github.com/BCBP-SOLUTIONS-FZC-LLC/notification-api/internal/core/service"
 )
 
 // slackSign computes the Slack v0 HMAC-SHA256 signature used in tests.

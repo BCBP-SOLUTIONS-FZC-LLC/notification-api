@@ -19,6 +19,7 @@ import (
 	"github.com/BCBP-SOLUTIONS-FZC-LLC/notification-api/internal/adapter/outbound/logger"
 	"github.com/BCBP-SOLUTIONS-FZC-LLC/notification-api/internal/adapter/outbound/metrics"
 	"github.com/BCBP-SOLUTIONS-FZC-LLC/notification-api/internal/adapter/outbound/postgres"
+	domain "github.com/BCBP-SOLUTIONS-FZC-LLC/notification-api/internal/core/domain"
 	ncstore "github.com/BCBP-SOLUTIONS-FZC-LLC/notification-common/pkg/store"
 	pgcomdomain "github.com/BCBP-SOLUTIONS-FZC-LLC/platform-pgcommon/v2/pkg/domain"
 	pgcommon "github.com/BCBP-SOLUTIONS-FZC-LLC/platform-pgcommon/v2/pkg/pgcommon"
@@ -158,7 +159,7 @@ func (s *SlackService) HandleCallback(ctx context.Context, state, code string) (
 
 	// 4. Insert chat_integrations row.
 	tID, _ := uuid.Parse(tenantID)
-	ci := repo.ChatIntegration{
+	ci := domain.ChatIntegration{
 		ID:               uuid.New(),
 		TenantID:         tID,
 		Provider:         "slack",
@@ -185,7 +186,7 @@ func (s *SlackService) HandleCallback(ctx context.Context, state, code string) (
 func (s *SlackService) Revoke(ctx context.Context, tenantID, adminUserID string) error {
 	tID, _ := uuid.Parse(tenantID)
 
-	var ci *repo.ChatIntegration
+	var ci *domain.ChatIntegration
 	gucCtx := pgcommon.WithGUCSet(ctx, pgcomdomain.GUCSet{TenantID: tenantID})
 	if err := pgcommon.RunInTx(gucCtx, s.pool, pgx.TxOptions{}, func(ctx context.Context, tx pgx.Tx) error {
 		found, err := s.chatRepo.GetActiveIntegration(ctx, tx, tID, "slack")
@@ -223,7 +224,7 @@ func (s *SlackService) Revoke(ctx context.Context, tenantID, adminUserID string)
 // RevokeByExternalID handles Slack app_uninstalled / tokens_revoked events (CB-1).
 // Looks up the integration by Slack team ID and executes the shared revocation flow.
 func (s *SlackService) RevokeByExternalID(ctx context.Context, slackTeamID string) error {
-	var ci *repo.ChatIntegration
+	var ci *domain.ChatIntegration
 	// No GUC here — tenant not known until we look up by external ID.
 	if err := pgcommon.RunInTx(ctx, s.pool, pgx.TxOptions{}, func(ctx context.Context, tx pgx.Tx) error {
 		found, err := s.chatRepo.GetIntegrationByExternalID(ctx, tx, "slack", slackTeamID)
@@ -255,7 +256,7 @@ func (s *SlackService) RevokeByExternalID(ctx context.Context, slackTeamID strin
 //
 // trigger must be "admin" (T-7) or "callback" (CB-1) — the approved label
 // values per the Enterprise Platform Observability Standard.
-func (s *SlackService) revoke(ctx context.Context, ci *repo.ChatIntegration, adminIDs []uuid.UUID, trigger string) error {
+func (s *SlackService) revoke(ctx context.Context, ci *domain.ChatIntegration, adminIDs []uuid.UUID, trigger string) error {
 	tenantIDStr := ci.TenantID.String()
 
 	gucCtx := pgcommon.WithGUCSet(ctx, pgcomdomain.GUCSet{TenantID: tenantIDStr})
@@ -287,7 +288,7 @@ func (s *SlackService) revoke(ctx context.Context, ci *repo.ChatIntegration, adm
 
 	// Best-effort: trigger I-1 (tenant.integration_broken) to notify admins.
 	if s.systemSvc != nil && len(adminIDs) > 0 {
-		req := SystemSendRequest{
+		req := domain.SystemSendRequest{
 			TypeCode:   "tenant.integration_broken",
 			TenantID:   ci.TenantID,
 			Recipients: adminIDs,

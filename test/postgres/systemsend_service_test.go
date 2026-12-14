@@ -8,7 +8,8 @@ import (
 	"testing"
 
 	"github.com/BCBP-SOLUTIONS-FZC-LLC/notification-api/internal/adapter/outbound/postgres"
-	"github.com/BCBP-SOLUTIONS-FZC-LLC/notification-api/internal/service"
+	domain "github.com/BCBP-SOLUTIONS-FZC-LLC/notification-api/internal/core/domain"
+	"github.com/BCBP-SOLUTIONS-FZC-LLC/notification-api/internal/core/service"
 	"github.com/google/uuid"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -26,7 +27,7 @@ func TestSystemSendService_Execute_InsertsNotification(t *testing.T) {
 	tenantID := uuid.New()
 	userID := uuid.New()
 
-	req := service.SystemSendRequest{
+	req := domain.SystemSendRequest{
 		TypeCode:   "tenant.integration_broken",
 		TenantID:   tenantID,
 		Recipients: []uuid.UUID{userID},
@@ -56,7 +57,7 @@ func TestSystemSendService_Execute_Idempotent(t *testing.T) {
 
 	tenantID := uuid.New()
 	userID := uuid.New()
-	req := service.SystemSendRequest{
+	req := domain.SystemSendRequest{
 		TypeCode:   "tenant.integration_broken",
 		TenantID:   tenantID,
 		Recipients: []uuid.UUID{userID},
@@ -87,7 +88,7 @@ func TestSystemSendService_Execute_MultipleRecipients(t *testing.T) {
 	user2 := uuid.New()
 	user3 := uuid.New()
 
-	req := service.SystemSendRequest{
+	req := domain.SystemSendRequest{
 		TypeCode:   "tenant.integration_broken",
 		TenantID:   tenantID,
 		Recipients: []uuid.UUID{user1, user2, user3},
@@ -108,7 +109,7 @@ func TestSystemSendService_Execute_InvalidTypeCode_ReturnsError(t *testing.T) {
 	outboxRepo := &repo.OutboxRepo{}
 	svc := service.NewSystemSendService(appPool, unread, outboxRepo)
 
-	req := service.SystemSendRequest{
+	req := domain.SystemSendRequest{
 		TypeCode:   "not.a.system.type",
 		TenantID:   uuid.New(),
 		Recipients: []uuid.UUID{uuid.New()},

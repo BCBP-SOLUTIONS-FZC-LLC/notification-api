@@ -6,6 +6,8 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	domain "github.com/BCBP-SOLUTIONS-FZC-LLC/notification-api/internal/core/domain"
 )
 
 // ─── buildSystemView ─────────────────────────────────────────────────────────
@@ -62,7 +64,7 @@ func TestBuildSystemView_IntegrationBroken_MissingProvider_UsesEmptyString(t *te
 func TestExecute_InvalidTypeCode_ReturnsError(t *testing.T) {
 	svc := &SystemSendService{} // nil pool — Execute must check type_code first
 
-	count, err := svc.Execute(context.Background(), SystemSendRequest{
+	count, err := svc.Execute(context.Background(), domain.SystemSendRequest{
 		TypeCode: "invalid.type_code",
 	})
 
@@ -74,7 +76,7 @@ func TestExecute_InvalidTypeCode_ReturnsError(t *testing.T) {
 func TestExecute_EmptyTypeCode_ReturnsError(t *testing.T) {
 	svc := &SystemSendService{}
 
-	count, err := svc.Execute(context.Background(), SystemSendRequest{
+	count, err := svc.Execute(context.Background(), domain.SystemSendRequest{
 		TypeCode: "",
 	})
 
@@ -85,7 +87,7 @@ func TestExecute_EmptyTypeCode_ReturnsError(t *testing.T) {
 func TestExecute_AnotherUnknownTypeCode_ReturnsError(t *testing.T) {
 	svc := &SystemSendService{}
 
-	count, err := svc.Execute(context.Background(), SystemSendRequest{
+	count, err := svc.Execute(context.Background(), domain.SystemSendRequest{
 		TypeCode: "some.other.type",
 	})
 

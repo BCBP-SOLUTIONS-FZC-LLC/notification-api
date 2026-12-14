@@ -9,6 +9,7 @@ import (
 	"github.com/BCBP-SOLUTIONS-FZC-LLC/notification-api/internal/adapter/outbound/logger"
 	"github.com/BCBP-SOLUTIONS-FZC-LLC/notification-api/internal/adapter/outbound/metrics"
 	"github.com/BCBP-SOLUTIONS-FZC-LLC/notification-api/internal/adapter/outbound/postgres"
+	domain "github.com/BCBP-SOLUTIONS-FZC-LLC/notification-api/internal/core/domain"
 	ncstore "github.com/BCBP-SOLUTIONS-FZC-LLC/notification-common/pkg/store"
 	pgcomdomain "github.com/BCBP-SOLUTIONS-FZC-LLC/platform-pgcommon/v2/pkg/domain"
 	pgcommon "github.com/BCBP-SOLUTIONS-FZC-LLC/platform-pgcommon/v2/pkg/pgcommon"
@@ -114,7 +115,7 @@ func (s *TeamsService) HandleCallback(ctx context.Context, state, entraTeamID, a
 	}
 
 	tID, _ := uuid.Parse(tenantID)
-	ci := repo.ChatIntegration{
+	ci := domain.ChatIntegration{
 		ID:               uuid.New(),
 		TenantID:         tID,
 		Provider:         "teams",
@@ -141,7 +142,7 @@ func (s *TeamsService) HandleCallback(ctx context.Context, state, entraTeamID, a
 func (s *TeamsService) Uninstall(ctx context.Context, tenantID, adminUserID string) error {
 	tID, _ := uuid.Parse(tenantID)
 
-	var ci *repo.ChatIntegration
+	var ci *domain.ChatIntegration
 	gucCtx := pgcommon.WithGUCSet(ctx, pgcomdomain.GUCSet{TenantID: tenantID})
 	if err := pgcommon.RunInTx(gucCtx, s.pool, pgx.TxOptions{}, func(ctx context.Context, tx pgx.Tx) error {
 		found, err := s.chatRepo.GetActiveIntegration(ctx, tx, tID, "teams")
@@ -177,7 +178,7 @@ func (s *TeamsService) Uninstall(ctx context.Context, tenantID, adminUserID stri
 	// Best-effort: trigger I-1 to notify the uninstalling admin.
 	if s.systemSvc != nil && adminUserID != "" {
 		if uid, err := uuid.Parse(adminUserID); err == nil {
-			req := SystemSendRequest{
+			req := domain.SystemSendRequest{
 				TypeCode:   "tenant.integration_broken",
 				TenantID:   ci.TenantID,
 				Recipients: []uuid.UUID{uid},

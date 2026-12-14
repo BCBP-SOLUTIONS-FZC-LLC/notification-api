@@ -9,6 +9,7 @@ import (
 	"github.com/BCBP-SOLUTIONS-FZC-LLC/notification-api/internal/adapter/inbound/botframework"
 	"github.com/BCBP-SOLUTIONS-FZC-LLC/notification-api/internal/adapter/outbound/metrics"
 	"github.com/BCBP-SOLUTIONS-FZC-LLC/notification-api/internal/adapter/outbound/postgres"
+	domain "github.com/BCBP-SOLUTIONS-FZC-LLC/notification-api/internal/core/domain"
 	pgcommon "github.com/BCBP-SOLUTIONS-FZC-LLC/platform-pgcommon/v2/pkg/pgcommon"
 	"github.com/gin-gonic/gin"
 )
@@ -133,7 +134,7 @@ func (h *TeamsCallbackHandler) storeConversationRef(
 	entraTeamID, aadObjectID string,
 	convRef []byte,
 ) error {
-	var ci *repo.ChatIntegration
+	var ci *domain.ChatIntegration
 	// No GUC — tenant ID not known yet; look up by external Entra tenant ID.
 	if err := runInTxNoGUC(ctx, h.pool, func(ctx context.Context, tx pgcommon.Tx) error {
 		found, err := h.chatRepo.GetIntegrationByExternalID(ctx, tx, "teams", entraTeamID)

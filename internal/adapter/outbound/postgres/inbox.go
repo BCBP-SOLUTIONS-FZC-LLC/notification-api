@@ -2,77 +2,12 @@ package repo
 
 import (
 	"context"
-	"encoding/base64"
-	"encoding/json"
-	"fmt"
 	"time"
 
+	domain "github.com/BCBP-SOLUTIONS-FZC-LLC/notification-api/internal/core/domain"
 	pgcommon "github.com/BCBP-SOLUTIONS-FZC-LLC/platform-pgcommon/v2/pkg/pgcommon"
 	"github.com/google/uuid"
 )
-
-// Notification is a row from the notifications table, as needed by the API layer.
-type Notification struct {
-	ID            uuid.UUID
-	TypeCode      string
-	Urgency       string
-	Title         string
-	Body          string
-	DeepLink      string
-	CollapseCount int
-	CreatedAt     time.Time
-	ReadAt        *time.Time
-	ArchivedAt    *time.Time
-}
-
-// InboxCursor is an opaque, base64url-encoded pagination cursor.
-type InboxCursor struct {
-	CreatedAt time.Time `json:"ca"`
-	ID        uuid.UUID `json:"id"`
-}
-
-// EncodeCursor base64url-encodes the cursor for the API response.
-func EncodeCursor(createdAt time.Time, id uuid.UUID) string {
-	raw, _ := json.Marshal(InboxCursor{CreatedAt: createdAt, ID: id})
-	return base64.RawURLEncoding.EncodeToString(raw)
-}
-
-// DecodeCursor decodes a cursor from the query string.
-func DecodeCursor(s string) (InboxCursor, error) {
-	raw, err := base64.RawURLEncoding.DecodeString(s)
-	if err != nil {
-		return InboxCursor{}, fmt.Errorf("invalid_cursor")
-	}
-	var c InboxCursor
-	if err := json.Unmarshal(raw, &c); err != nil {
-		return InboxCursor{}, fmt.Errorf("invalid_cursor")
-	}
-	return c, nil
-}
-
-// ListInboxParams are the query parameters for the inbox list.
-type ListInboxParams struct {
-	TenantID   uuid.UUID
-	UserID     uuid.UUID
-	UnreadOnly bool
-	Category   string // empty = no filter; otherwise prefix like "work"
-	Cursor     *InboxCursor
-	Limit      int // 1-100, default 20
-}
-
-// InsertParams holds the fields for a new notifications row (I-1 system-send).
-type InsertParams struct {
-	ID            uuid.UUID
-	TenantID      uuid.UUID
-	UserID        uuid.UUID
-	TypeCode      string
-	SourceEventID uuid.UUID
-	CollapseKey   string
-	Title         string
-	Body          string
-	DeepLink      string
-	CreatedAt     time.Time
-}
 
 // InboxRepo handles database operations for the notifications inbox.
 type InboxRepo struct{}
@@ -80,7 +15,7 @@ type InboxRepo struct{}
 // List returns up to Limit+1 notifications so the caller can detect the next page.
 // The notifications table is partitioned by created_at; the query always
 // includes (tenant_id, user_id) to use idx_notif_inbox.
-func (r *InboxRepo) List(ctx context.Context, tx pgcommon.Tx, p ListInboxParams) ([]Notification, error) {
+func (r *InboxRepo) List(ctx context.Context, tx pgcommon.Tx, p domain.ListInboxParams) ([]domain.Notification, error) {
 	const baseSQL = `
 SELECT id, type_code, urgency, title, body, deep_link, collapse_count,
        created_at, read_at, archived_at
@@ -115,9 +50,9 @@ LIMIT  $7
 	}
 	defer rows.Close()
 
-	var items []Notification
+	var items []domain.Notification
 	for rows.Next() {
-		var n Notification
+		var n domain.Notification
 		if err := rows.Scan(
 			&n.ID, &n.TypeCode, &n.Urgency, &n.Title, &n.Body, &n.DeepLink,
 			&n.CollapseCount, &n.CreatedAt, &n.ReadAt, &n.ArchivedAt,
@@ -131,14 +66,14 @@ LIMIT  $7
 
 // GetForUpdate loads a notification for update (to mark read).
 // Returns nil, nil if not found.
-func (r *InboxRepo) GetForUpdate(ctx context.Context, tx pgcommon.Tx, tenantID, userID, notifID uuid.UUID) (*Notification, error) {
+func (r *InboxRepo) GetForUpdate(ctx context.Context, tx pgcommon.Tx, tenantID, userID, notifID uuid.UUID) (*domain.Notification, error) {
 	const sql = `
 SELECT id, read_at, created_at
 FROM   notifications
 WHERE  tenant_id = $1 AND user_id = $2 AND id = $3
 FOR UPDATE
 `
-	var n Notification
+	var n domain.Notification
 	err := tx.QueryRow(ctx, sql, tenantID, userID, notifID).Scan(&n.ID, &n.ReadAt, &n.CreatedAt)
 	if err == pgcommon.ErrNoRows {
 		return nil, nil
@@ -221,9 +156,8 @@ WHERE  tenant_id = $1 AND user_id = $2 AND read_at IS NULL
 }
 
 // InsertIfNew writes one notifications row for a system-send recipient (I-1).
-// Returns true if the row was actually inserted; false on ON CONFLICT DO NOTHING
-// (idempotent — a duplicate source_event_id / user / type_code / partition is not an error).
-func (r *InboxRepo) InsertIfNew(ctx context.Context, tx pgcommon.Tx, p InsertParams) (bool, error) {
+// Returns true if the row was actually inserted; false on ON CONFLICT DO NOTHING.
+func (r *InboxRepo) InsertIfNew(ctx context.Context, tx pgcommon.Tx, p domain.InsertParams) (bool, error) {
 	const sql = `
 INSERT INTO notifications
     (id, tenant_id, user_id, type_code, urgency, source_event_id,

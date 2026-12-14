@@ -2,7 +2,7 @@ package unit
 
 import (
 	"context"
-	"github.com/BCBP-SOLUTIONS-FZC-LLC/notification-api/internal/logger"
+	"github.com/BCBP-SOLUTIONS-FZC-LLC/notification-api/internal/adapters/logger"
 	"net/http"
 	"net/http/httptest"
 	"testing"

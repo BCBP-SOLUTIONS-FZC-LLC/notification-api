@@ -5,7 +5,7 @@ import (
 	"fmt"
 	"time"
 
-	"github.com/BCBP-SOLUTIONS-FZC-LLC/notification-api/internal/metrics"
+	"github.com/BCBP-SOLUTIONS-FZC-LLC/notification-api/internal/adapters/metrics"
 	"github.com/BCBP-SOLUTIONS-FZC-LLC/notification-api/internal/repo"
 	"github.com/BCBP-SOLUTIONS-FZC-LLC/notification-api/internal/valkey"
 	notifevents "github.com/BCBP-SOLUTIONS-FZC-LLC/notification-common/pkg/notifevents"

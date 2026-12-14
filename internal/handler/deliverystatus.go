@@ -4,7 +4,7 @@ import (
 	"context"
 	"net/http"
 
-	"github.com/BCBP-SOLUTIONS-FZC-LLC/notification-api/internal/adapter/userprofile"
+	"github.com/BCBP-SOLUTIONS-FZC-LLC/notification-api/internal/adapters/userprofile"
 	"github.com/BCBP-SOLUTIONS-FZC-LLC/notification-api/internal/middleware"
 	"github.com/BCBP-SOLUTIONS-FZC-LLC/notification-api/internal/repo"
 	pgcommon "github.com/BCBP-SOLUTIONS-FZC-LLC/platform-pgcommon/v2/pkg/pgcommon"

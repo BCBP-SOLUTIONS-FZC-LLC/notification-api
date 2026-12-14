@@ -20,9 +20,9 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/BCBP-SOLUTIONS-FZC-LLC/notification-api/internal/adapters/logger"
+	"github.com/BCBP-SOLUTIONS-FZC-LLC/notification-api/internal/adapters/metrics"
 	"github.com/BCBP-SOLUTIONS-FZC-LLC/notification-api/internal/config"
-	"github.com/BCBP-SOLUTIONS-FZC-LLC/notification-api/internal/logger"
-	"github.com/BCBP-SOLUTIONS-FZC-LLC/notification-api/internal/metrics"
 	"github.com/BCBP-SOLUTIONS-FZC-LLC/notification-api/internal/routes"
 	"github.com/BCBP-SOLUTIONS-FZC-LLC/notification-api/internal/valkey"
 	"github.com/BCBP-SOLUTIONS-FZC-LLC/notification-common/pkg/notifmetrics"

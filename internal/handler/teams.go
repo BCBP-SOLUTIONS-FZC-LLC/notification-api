@@ -4,7 +4,7 @@ import (
 	"context"
 	"net/http"
 
-	"github.com/BCBP-SOLUTIONS-FZC-LLC/notification-api/internal/metrics"
+	"github.com/BCBP-SOLUTIONS-FZC-LLC/notification-api/internal/adapters/metrics"
 	"github.com/BCBP-SOLUTIONS-FZC-LLC/notification-api/internal/middleware"
 	"github.com/BCBP-SOLUTIONS-FZC-LLC/notification-api/internal/repo"
 	"github.com/BCBP-SOLUTIONS-FZC-LLC/notification-api/internal/service"

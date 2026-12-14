@@ -1,11 +1,11 @@
 package main
 
 import (
-	"github.com/BCBP-SOLUTIONS-FZC-LLC/notification-api/internal/adapter/auditlog"
-	"github.com/BCBP-SOLUTIONS-FZC-LLC/notification-api/internal/adapter/botframework"
-	"github.com/BCBP-SOLUTIONS-FZC-LLC/notification-api/internal/adapter/openbao"
-	"github.com/BCBP-SOLUTIONS-FZC-LLC/notification-api/internal/adapter/ses"
-	"github.com/BCBP-SOLUTIONS-FZC-LLC/notification-api/internal/adapter/userprofile"
+	"github.com/BCBP-SOLUTIONS-FZC-LLC/notification-api/internal/adapters/auditlog"
+	"github.com/BCBP-SOLUTIONS-FZC-LLC/notification-api/internal/adapters/botframework"
+	"github.com/BCBP-SOLUTIONS-FZC-LLC/notification-api/internal/adapters/openbao"
+	"github.com/BCBP-SOLUTIONS-FZC-LLC/notification-api/internal/adapters/ses"
+	"github.com/BCBP-SOLUTIONS-FZC-LLC/notification-api/internal/adapters/userprofile"
 	"github.com/BCBP-SOLUTIONS-FZC-LLC/notification-api/internal/config"
 	"github.com/BCBP-SOLUTIONS-FZC-LLC/notification-api/internal/handler"
 	"github.com/BCBP-SOLUTIONS-FZC-LLC/notification-api/internal/repo"

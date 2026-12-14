@@ -4,9 +4,9 @@ import (
 	"context"
 	"net/http"
 
-	"github.com/BCBP-SOLUTIONS-FZC-LLC/notification-api/internal/adapter/auditlog"
-	"github.com/BCBP-SOLUTIONS-FZC-LLC/notification-api/internal/logger"
-	"github.com/BCBP-SOLUTIONS-FZC-LLC/notification-api/internal/metrics"
+	"github.com/BCBP-SOLUTIONS-FZC-LLC/notification-api/internal/adapters/auditlog"
+	"github.com/BCBP-SOLUTIONS-FZC-LLC/notification-api/internal/adapters/logger"
+	"github.com/BCBP-SOLUTIONS-FZC-LLC/notification-api/internal/adapters/metrics"
 	"github.com/BCBP-SOLUTIONS-FZC-LLC/notification-api/internal/middleware"
 	"github.com/BCBP-SOLUTIONS-FZC-LLC/notification-api/internal/repo"
 	pgcommon "github.com/BCBP-SOLUTIONS-FZC-LLC/platform-pgcommon/v2/pkg/pgcommon"

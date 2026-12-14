@@ -4,7 +4,7 @@ import (
 	"io"
 	"net/http"
 
-	"github.com/BCBP-SOLUTIONS-FZC-LLC/notification-api/internal/metrics"
+	"github.com/BCBP-SOLUTIONS-FZC-LLC/notification-api/internal/adapters/metrics"
 	"github.com/BCBP-SOLUTIONS-FZC-LLC/notification-api/internal/service"
 	"github.com/gin-gonic/gin"
 )

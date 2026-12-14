@@ -3,7 +3,7 @@ package unit
 import (
 	"context"
 	"encoding/json"
-	userprofile "github.com/BCBP-SOLUTIONS-FZC-LLC/notification-api/internal/adapter/userprofile"
+	userprofile "github.com/BCBP-SOLUTIONS-FZC-LLC/notification-api/internal/adapters/userprofile"
 	"net/http"
 	"net/http/httptest"
 	"testing"

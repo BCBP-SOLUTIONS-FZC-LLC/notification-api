@@ -15,6 +15,25 @@ info:
     name: Proprietary
 basePath: /api/v1
 paths: {}
+tags:
+- description: In-app inbox — list, unread count, mark read, archive (U-1, U-3–U-6)
+  name: inbox
+- description: Push device registration — register and deactivate FCM tokens (U-7, U-8)
+  name: push
+- description: Channel status and chat-link management (U-9–U-12)
+  name: channels
+- description: Notification type catalog for the preference UI (A-1)
+  name: catalog
+- description: Tenant notification settings and delivery status (T-1, T-2, T-12)
+  name: settings
+- description: Slack and Teams OAuth install, callbacks, and management (T-3–T-11)
+  name: integrations
+- description: Provider callbacks — Slack HMAC (CB-1), Teams Bot Framework JWT (CB-2)
+  name: callbacks
+- description: Operator management routes — platform_operator required (O-1–O-3)
+  name: operator
+- description: Mesh-only system-send — notification-jobs SA only via Istio (I-1)
+  name: internal
 securityDefinitions:
   UserID:
     type: apiKey

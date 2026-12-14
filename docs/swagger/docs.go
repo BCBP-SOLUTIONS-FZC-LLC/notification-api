@@ -12,11 +12,11 @@ const docTemplate = `{
     "tags": [
         {
             "name": "inbox",
-            "description": "In-app inbox (U-1, U-3–U-6): list, unread count, mark read, archive"
+            "description": "In-app inbox — list, unread count, mark read, archive (U-1, U-3–U-6)"
         },
         {
             "name": "push",
-            "description": "Push device registration (U-7, U-8): register and deactivate FCM tokens"
+            "description": "Push device registration — register and deactivate FCM tokens (U-7, U-8)"
         },
         {
             "name": "channels",
@@ -24,7 +24,7 @@ const docTemplate = `{
         },
         {
             "name": "catalog",
-            "description": "Notification type catalog (A-1): public list for the preference UI"
+            "description": "Notification type catalog for the preference UI (A-1)"
         },
         {
             "name": "settings",
@@ -32,11 +32,11 @@ const docTemplate = `{
         },
         {
             "name": "integrations",
-            "description": "Slack and Teams install, callbacks, and management (T-3–T-11)"
+            "description": "Slack and Teams OAuth install, callbacks, and management (T-3–T-11)"
         },
         {
             "name": "callbacks",
-            "description": "Provider callbacks — no JWT, signature-verified inside (CB-1, CB-2)"
+            "description": "Provider callbacks — Slack HMAC (CB-1), Teams Bot Framework JWT (CB-2)"
         },
         {
             "name": "operator",

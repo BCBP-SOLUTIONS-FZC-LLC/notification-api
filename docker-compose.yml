@@ -11,8 +11,9 @@ services:
       ENVIRONMENT: development
       PORT: "8080"
       METRICS_PORT: "9090"
-      # PostgreSQL — direct connection (no PgBouncer for local dev)
-      DB_URL: postgres://notification_app:devpassword@postgres:5432/notification?sslmode=disable
+      # PostgreSQL — direct connection (no PgBouncer for local dev).
+      # Role notification_api is created by scripts/init-db.sql (§4.1, RLS-1).
+      DB_URL: postgres://notification_api:devpassword@postgres:5432/notification?sslmode=disable
       # Valkey / Redis — unread-count cache
       VALKEY_ADDR: redis:6379
       # Slack OAuth & event-signing
@@ -59,6 +60,10 @@ services:
       - "5535:5432"
     volumes:
       - postgres_data:/var/lib/postgresql
+      # init-db.sql runs automatically on first container start (before migrations).
+      # Creates notification_api (NOBYPASSRLS) and notification_migrator (BYPASSRLS)
+      # roles, pgcrypto extension, and baseline privileges (§4.1, LLD RLS-1).
+      - ./scripts/init-db.sql:/docker-entrypoint-initdb.d/init-db.sql:ro
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U postgres -d notification"]
       interval: 5s

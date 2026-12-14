@@ -76,6 +76,7 @@ help:
 	@echo "                           handler annotations (requires handler @Summary/@Router annotation)"
 	@echo "  make swag-check        - fail if swagger files are stale (mirrors CI)"
 	@echo ""
+	@echo "  make test-runner       - run scripts/test_runner.py against the live service on :8080"
 	@echo "  make test              - all tests: unit + postgres (requires Docker)"
 	@echo "  make test-ci           - unit + postgres in parallel, merge coverage (CI gate)"
 	@echo "  make test-unit         - unit tests only, no Docker required"
@@ -180,16 +181,25 @@ metrics-lint:
 swag:
 	$(GO) tool swag init \
 	  -g swagger_info.go \
-	  -d cmd/server,internal/handler \
+	  -d cmd/server,internal/adapter/inbound/http/handler \
 	  --output docs/swagger \
 	  --parseDependency \
 	  --parseInternal
+	@python3 scripts/patch-swagger-extensions.py
 	@echo "docs/swagger/{docs.go,swagger.json,swagger.yaml} regenerated"
 
 # swag-check: fail when handler annotations diverge from the checked-in files.
 .PHONY: swag-check
 swag-check:
 	bash .github/scripts/check-swagger-stale.sh
+
+# test-runner: runs scripts/test_runner.py against the live service.
+# Prerequisites: make docker-up && make run (service on :8080, schema migrated).
+# Output: Testing/notification-api-results.xlsx (created next to this repo).
+# Mirrors iam-org-membership's scripts/test_runner.py pattern.
+.PHONY: test-runner
+test-runner:
+	@python3 scripts/test_runner.py
 
 # ── Tests — private suite targets (write per-suite .coverage/*.out) ──────────
 

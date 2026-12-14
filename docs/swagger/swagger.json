@@ -1,32 +1,74 @@
 {
-  "swagger": "2.0",
-  "info": {
-    "description": "Notification API — in-app inbox, push device registration, Slack/Teams integration, provider callbacks, and operator management (LLD §5).\n\n**Identity.** Only from gateway- or mesh-injected x-user-id, x-tenant-id and x-tenant-roles (§5.1, API-1), never the body. Errors are RFC 9457 problems (application/problem+json) with the §17 error code.\n\n**Route groups.**  `/api/v1/notifications/*`, `/api/v1/me/*`, `/api/v1/push-devices/*`, `/api/v1/notification-types` — authenticated users.  `/api/v1/tenant/*` — tenant admins (tenant_admin or tenant_owner).  `/api/v1/operator/*` — platform operators (platform_operator; 403 until operator path is live).  `/hooks/*`, `/integrations/*/callback` — provider callbacks (Slack HMAC / Teams JWT, no gateway auth).  `/internal/v1/*` — mesh-only (notification-jobs SA; Istio AuthorizationPolicy).",
-    "title": "notification-api",
-    "contact": { "name": "BCBP Solutions" },
-    "license": { "name": "Proprietary" },
-    "version": "1.0"
-  },
-  "basePath": "/api/v1",
-  "paths": {},
-  "securityDefinitions": {
-    "UserID": {
-      "description": "Authenticated user UUID injected by the gateway (API-1).",
-      "type": "apiKey",
-      "name": "x-user-id",
-      "in": "header"
+    "swagger": "2.0",
+    "info": {
+        "description": "Notification API — in-app inbox, push device registration, Slack/Teams integration, provider callbacks, and operator management (LLD §5).\n\n**Identity.** Only from gateway- or mesh-injected x-user-id, x-tenant-id and x-tenant-roles (§5.1, API-1), never the body. Errors are RFC 9457 problems (application/problem+json) with the §17 error code.\n\n**Route groups.**  `/api/v1/notifications/*`, `/api/v1/me/*`, `/api/v1/push-devices/*`, `/api/v1/notification-types` — authenticated users.  `/api/v1/tenant/*` — tenant admins (tenant_admin or tenant_owner).  `/api/v1/operator/*` — platform operators (platform_operator; 403 until operator path is live).  `/hooks/*`, `/integrations/*/callback` — provider callbacks (Slack HMAC / Teams JWT, no gateway auth).  `/internal/v1/*` — mesh-only (notification-jobs SA; Istio AuthorizationPolicy).",
+        "title": "notification-api",
+        "contact": {
+            "name": "BCBP Solutions"
+        },
+        "license": {
+            "name": "Proprietary"
+        },
+        "version": "1.0"
     },
-    "TenantID": {
-      "description": "Tenant UUID injected by the gateway; sets the RLS context (RLS-1).",
-      "type": "apiKey",
-      "name": "x-tenant-id",
-      "in": "header"
-    },
-    "TenantRoles": {
-      "description": "Comma-separated tenant roles injected by the gateway.",
-      "type": "apiKey",
-      "name": "x-tenant-roles",
-      "in": "header"
+    "basePath": "/api/v1",
+    "paths": {},
+    "tags": [
+        {
+            "name": "inbox",
+            "description": "In-app inbox — list, unread count, mark read, archive (U-1, U-3–U-6)"
+        },
+        {
+            "name": "push",
+            "description": "Push device registration — register and deactivate FCM tokens (U-7, U-8)"
+        },
+        {
+            "name": "channels",
+            "description": "Channel status and chat-link management (U-9–U-12)"
+        },
+        {
+            "name": "catalog",
+            "description": "Notification type catalog for the preference UI (A-1)"
+        },
+        {
+            "name": "settings",
+            "description": "Tenant notification settings and delivery status (T-1, T-2, T-12)"
+        },
+        {
+            "name": "integrations",
+            "description": "Slack and Teams OAuth install, callbacks, and management (T-3–T-11)"
+        },
+        {
+            "name": "callbacks",
+            "description": "Provider callbacks — Slack HMAC (CB-1), Teams Bot Framework JWT (CB-2)"
+        },
+        {
+            "name": "operator",
+            "description": "Operator management routes — platform_operator required (O-1–O-3)"
+        },
+        {
+            "name": "internal",
+            "description": "Mesh-only system-send — notification-jobs SA only via Istio (I-1)"
+        }
+    ],
+    "securityDefinitions": {
+        "UserID": {
+            "description": "Authenticated user UUID injected by the gateway (API-1).",
+            "type": "apiKey",
+            "name": "x-user-id",
+            "in": "header"
+        },
+        "TenantID": {
+            "description": "Tenant UUID injected by the gateway; sets the RLS context (RLS-1).",
+            "type": "apiKey",
+            "name": "x-tenant-id",
+            "in": "header"
+        },
+        "TenantRoles": {
+            "description": "Comma-separated tenant roles injected by the gateway.",
+            "type": "apiKey",
+            "name": "x-tenant-roles",
+            "in": "header"
+        }
     }
-  }
 }

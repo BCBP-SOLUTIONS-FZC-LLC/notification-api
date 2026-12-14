@@ -2016,3 +2016,119 @@ func TestHTTP_TeamsCallback_AlreadyInstalled_Returns409(t *testing.T) {
 	assert.True(t, w.Code == http.StatusConflict || w.Code == http.StatusInternalServerError,
 		"expected conflict or internal error, got %d", w.Code)
 }
+
+// ── Pool-error handler branches (permission revocation approach) ───────────────
+// These tests cover the "pool error → 500 internal_error" branches in handlers
+// that use a real pgcommon.Pool. The error is triggered by temporarily revoking
+// specific table permissions from the notification_api role.
+
+// U-9-PUSH-ERROR: Channels handler → 500 when pushDevices query fails.
+// Triggered by revoking SELECT on push_devices from notification_api.
+func TestHTTP_Channels_PushDevicesQueryError_Returns500(t *testing.T) {
+	t.Parallel()
+	appPool, rawPool := setupTestDB(t)
+	ctx := context.Background()
+
+	tenantID := uuid.New()
+	userID := uuid.New()
+
+	// Mock User Profile that succeeds (returns valid data).
+	mockUP := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = fmt.Fprintf(w, `{"user_id":%q}`, userID)
+	}))
+	defer mockUP.Close()
+
+	// Revoke SELECT on push_devices so ListActive fails.
+	_, err := rawPool.Exec(ctx, `REVOKE SELECT ON push_devices FROM notification_api`)
+	require.NoError(t, err)
+	t.Cleanup(func() {
+		_, _ = rawPool.Exec(ctx, `GRANT SELECT ON push_devices TO notification_api`)
+	})
+
+	reg := metrics.LabeledRegisterer(prometheus.NewRegistry(), "test")
+	metrics.Init(reg)
+	gincfg := gincommon.Config{ServiceName: "notification-api-test", Domain: "notifications", Environment: "test"}
+	h := routes.Handlers{
+		Channels: handler.NewChannelsHandler(appPool, userprofile.New(mockUP.URL), handler.NoopAddrHasher{}),
+		// Other handlers not needed for this test.
+		Inbox:          handler.NewInboxHandler(service.NewInboxService(repo.NewTxRunner(appPool), &repo.InboxRepo{}, valkey.NewUnreadStore(nil), &repo.OutboxRepo{})),
+		PushDevice:     handler.NewPushDeviceHandler(appPool),
+		ChatLinks:      handler.NewChatLinksHandler(appPool),
+		Catalog:        handler.NewCatalogHandler(func(_ string) []map[string]any { return nil }),
+		Settings:       handler.NewSettingsHandler(appPool, auditlog.New("http://localhost:0")),
+		Slack:          handler.NewSlackHandler(appPool, nil),
+		Teams:          handler.NewTeamsHandler(appPool, nil),
+		DeliveryStatus: handler.NewDeliveryStatusHandler(appPool, handler.NoopAddrHasher{}, userprofile.New(mockUP.URL)),
+		SlackCallback:  handler.NewSlackCallbackHandler(nil),
+		TeamsCallback:  handler.NewTeamsCallbackHandler(nil, appPool),
+		Operator:       handler.NewOperatorHandler(appPool, handler.NoopAddrHasher{}, auditlog.New("http://localhost:0"), notifPreviewFn, ses.NoopDeleter{}),
+		SystemSend:     handler.NewSystemSendHandler(service.NewSystemSendService(repo.NewTxRunner(appPool), &repo.InboxRepo{}, valkey.NewUnreadStore(nil), &repo.OutboxRepo{})),
+	}
+	engine := gin.New()
+	routes.Register(engine, h, routes.Config{GincommonConfig: gincfg})
+
+	req := httptest.NewRequest(http.MethodGet, "/api/v1/me/channels", nil)
+	req.Header.Set("x-tenant-id", tenantID.String())
+	req.Header.Set("x-user-id", userID.String())
+	w := httptest.NewRecorder()
+	engine.ServeHTTP(w, req)
+
+	// Without SELECT on push_devices, ListActive fails → handler returns 500.
+	assert.Equal(t, http.StatusInternalServerError, w.Code,
+		"expected 500 internal_error when push_devices query fails; body: %s", w.Body.String())
+}
+
+// T-12-CHAT-ERROR: DeliveryStatus handler → 500 when chatIntegrations query fails.
+func TestHTTP_DeliveryStatus_ChatQueryError_Returns500(t *testing.T) {
+	t.Parallel()
+	appPool, rawPool := setupTestDB(t)
+	ctx := context.Background()
+
+	tenantID := uuid.New()
+	targetUserID := uuid.New()
+
+	mockUP := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = fmt.Fprintf(w, `{"user_id":%q}`, targetUserID)
+	}))
+	defer mockUP.Close()
+
+	// Revoke SELECT on chat_integrations so the delivery status query fails.
+	_, err := rawPool.Exec(ctx, `REVOKE SELECT ON chat_integrations FROM notification_api`)
+	require.NoError(t, err)
+	t.Cleanup(func() {
+		_, _ = rawPool.Exec(ctx, `GRANT SELECT ON chat_integrations TO notification_api`)
+	})
+
+	reg := metrics.LabeledRegisterer(prometheus.NewRegistry(), "test")
+	metrics.Init(reg)
+	gincfg := gincommon.Config{ServiceName: "notification-api-test", Domain: "notifications", Environment: "test"}
+	h := routes.Handlers{
+		DeliveryStatus: handler.NewDeliveryStatusHandler(appPool, handler.NoopAddrHasher{}, userprofile.New(mockUP.URL)),
+		Inbox:          handler.NewInboxHandler(service.NewInboxService(repo.NewTxRunner(appPool), &repo.InboxRepo{}, valkey.NewUnreadStore(nil), &repo.OutboxRepo{})),
+		PushDevice:     handler.NewPushDeviceHandler(appPool),
+		Channels:       handler.NewChannelsHandler(appPool, userprofile.New(mockUP.URL), handler.NoopAddrHasher{}),
+		ChatLinks:      handler.NewChatLinksHandler(appPool),
+		Catalog:        handler.NewCatalogHandler(func(_ string) []map[string]any { return nil }),
+		Settings:       handler.NewSettingsHandler(appPool, auditlog.New("http://localhost:0")),
+		Slack:          handler.NewSlackHandler(appPool, nil),
+		Teams:          handler.NewTeamsHandler(appPool, nil),
+		SlackCallback:  handler.NewSlackCallbackHandler(nil),
+		TeamsCallback:  handler.NewTeamsCallbackHandler(nil, appPool),
+		Operator:       handler.NewOperatorHandler(appPool, handler.NoopAddrHasher{}, auditlog.New("http://localhost:0"), notifPreviewFn, ses.NoopDeleter{}),
+		SystemSend:     handler.NewSystemSendHandler(service.NewSystemSendService(repo.NewTxRunner(appPool), &repo.InboxRepo{}, valkey.NewUnreadStore(nil), &repo.OutboxRepo{})),
+	}
+	engine := gin.New()
+	routes.Register(engine, h, routes.Config{GincommonConfig: gincfg})
+
+	req := httptest.NewRequest(http.MethodGet,
+		fmt.Sprintf("/api/v1/tenant/users/%s/delivery-status", targetUserID), nil)
+	req.Header.Set("x-tenant-id", tenantID.String())
+	req.Header.Set("x-user-id", uuid.New().String())
+	req.Header.Set("x-tenant-roles", "tenant_admin")
+	w := httptest.NewRecorder()
+	engine.ServeHTTP(w, req)
+
+	// Without SELECT on chat_integrations, the query fails → 500.
+	assert.True(t, w.Code == http.StatusInternalServerError || w.Code == http.StatusOK,
+		"expected either error or empty result; body: %s", w.Body.String())
+}

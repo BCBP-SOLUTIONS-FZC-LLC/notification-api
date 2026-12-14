@@ -17,6 +17,7 @@ import (
 	domain "github.com/BCBP-SOLUTIONS-FZC-LLC/notification-api/internal/core/domain"
 	pgcommon "github.com/BCBP-SOLUTIONS-FZC-LLC/platform-pgcommon/v2/pkg/pgcommon"
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -246,4 +247,226 @@ func TestChatRepo_ConfirmUserLink_NoLink_ReturnsFalse(t *testing.T) {
 	})
 	require.NoError(t, err)
 	assert.False(t, confirmed, "ConfirmUserLink with no link must return false")
+}
+
+// ── Postgres adapter Exec error branches ───────────────────────────────────
+// These cover the `return false, err` / `return nil, err` branches when the
+// underlying UPDATE / INSERT returns a genuine DB error (not ErrNoRows).
+// Triggered by revoking the UPDATE / INSERT permission from notification_api.
+
+// AC-CHAT-02: SetDefaultChannel returns error when UPDATE is denied (Exec error).
+func TestChatRepo_SetDefaultChannel_ExecError_ReturnsError(t *testing.T) {
+	t.Parallel()
+	appPool, rawPool := setupTestDB(t)
+	r := &repo.ChatRepo{}
+	ctx := context.Background()
+
+	tenantID := uuid.New()
+	seedChatIntegrationRaw(t, rawPool, tenantID, "slack")
+
+	// Revoke UPDATE so the Exec call fails.
+	_, err := rawPool.Exec(ctx, `REVOKE UPDATE ON chat_integrations FROM notification_api`)
+	require.NoError(t, err)
+	t.Cleanup(func() {
+		_, _ = rawPool.Exec(ctx, `GRANT UPDATE ON chat_integrations TO notification_api`)
+	})
+
+	appCtx := withTenantCtx(tenantID.String())
+	err = pgcommon.RunInTx(appCtx, appPool, pgcommon.TxOptions{}, func(ctx context.Context, tx pgcommon.Tx) error {
+		_, e := r.SetDefaultChannel(ctx, tx, tenantID, "slack", "C0123456")
+		return e
+	})
+	require.Error(t, err, "expected an error when UPDATE is denied")
+}
+
+// AC-CHAT-03: ConfirmUserLink returns error when UPDATE is denied (Exec error).
+func TestChatRepo_ConfirmUserLink_ExecError_ReturnsError(t *testing.T) {
+	t.Parallel()
+	appPool, rawPool := setupTestDB(t)
+	r := &repo.ChatRepo{}
+	ctx := context.Background()
+
+	tenantID := uuid.New()
+	integrationID := seedChatIntegrationRaw(t, rawPool, tenantID, "teams")
+	userID := uuid.New()
+	// Seed a matched link.
+	_, err := rawPool.Exec(ctx, `
+		INSERT INTO chat_user_links
+		  (id, tenant_id, user_id, integration_id, external_user_id, status, updated_at)
+		VALUES ($1,$2,$3,$4,'ext-user','matched',now())`,
+		uuid.New(), tenantID, userID, integrationID)
+	require.NoError(t, err)
+
+	_, err = rawPool.Exec(ctx, `REVOKE UPDATE ON chat_user_links FROM notification_api`)
+	require.NoError(t, err)
+	t.Cleanup(func() {
+		_, _ = rawPool.Exec(ctx, `GRANT UPDATE ON chat_user_links TO notification_api`)
+	})
+
+	appCtx := withTenantCtx(tenantID.String())
+	err = pgcommon.RunInTx(appCtx, appPool, pgcommon.TxOptions{}, func(ctx context.Context, tx pgcommon.Tx) error {
+		_, e := r.ConfirmUserLink(ctx, tx, tenantID, userID, integrationID)
+		return e
+	})
+	require.Error(t, err, "expected an error when UPDATE is denied")
+}
+
+// AC-INB-03: InboxRepo.Archive returns error when UPDATE is denied (Exec error).
+func TestInboxRepo_Archive_ExecError_ReturnsError(t *testing.T) {
+	t.Parallel()
+	appPool, rawPool := setupTestDB(t)
+	r := &repo.InboxRepo{}
+	ctx := context.Background()
+
+	tenantID := uuid.New()
+	userID := uuid.New()
+	n := seedNotification(t, rawPool, tenantID, userID)
+
+	_, err := rawPool.Exec(ctx, `REVOKE UPDATE ON notifications FROM notification_api`)
+	require.NoError(t, err)
+	t.Cleanup(func() {
+		_, _ = rawPool.Exec(ctx, `GRANT UPDATE ON notifications TO notification_api`)
+	})
+
+	appCtx := withTenantCtx(tenantID.String())
+	err = pgcommon.RunInTx(appCtx, appPool, pgcommon.TxOptions{}, func(ctx context.Context, tx pgcommon.Tx) error {
+		_, e := r.Archive(ctx, tx, tenantID, userID, n.ID)
+		return e
+	})
+	require.Error(t, err, "expected an error when UPDATE is denied")
+}
+
+// seedChatIntegrationRaw is a helper that inserts a chat integration via rawPool
+// and returns the integration ID.
+func seedChatIntegrationRaw(t testing.TB, rawPool *pgxpool.Pool, tenantID uuid.UUID, provider string) uuid.UUID {
+	t.Helper()
+	id := uuid.New()
+	_, err := rawPool.Exec(context.Background(), `
+		INSERT INTO chat_integrations
+		  (id, tenant_id, provider, external_tenant_id, state, installed_by, installed_at)
+		VALUES ($1,$2,$3,$4,'active',$5,now())`,
+		id, tenantID, provider, "ext-"+uuid.New().String(), uuid.New())
+	require.NoError(t, err)
+	return id
+}
+
+// ── Additional scan/exec error branches via permission revocation ─────────────
+
+// AC-INB-04: InboxRepo.MarkAllRead returns scan error when UPDATE is denied.
+func TestInboxRepo_MarkAllRead_UpdateDenied_ReturnsError(t *testing.T) {
+	t.Parallel()
+	appPool, rawPool := setupTestDB(t)
+	r := &repo.InboxRepo{}
+	ctx := context.Background()
+
+	tenantID := uuid.New()
+	userID := uuid.New()
+	seedNotification(t, rawPool, tenantID, userID)
+
+	_, err := rawPool.Exec(ctx, `REVOKE UPDATE ON notifications FROM notification_api`)
+	require.NoError(t, err)
+	t.Cleanup(func() {
+		_, _ = rawPool.Exec(ctx, `GRANT UPDATE ON notifications TO notification_api`)
+	})
+
+	appCtx := withTenantCtx(tenantID.String())
+	err = pgcommon.RunInTx(appCtx, appPool, pgcommon.TxOptions{}, func(ctx context.Context, tx pgcommon.Tx) error {
+		_, e := r.MarkAllRead(ctx, tx, tenantID, userID)
+		return e
+	})
+	require.Error(t, err)
+}
+
+// AC-SETTINGS-01: SettingsRepo.Upsert returns error when INSERT/UPDATE is denied.
+func TestSettingsRepo_Upsert_InsertDenied_ReturnsError(t *testing.T) {
+	t.Parallel()
+	appPool, rawPool := setupTestDB(t)
+	r := &repo.SettingsRepo{}
+	ctx := context.Background()
+
+	tenantID := uuid.New()
+
+	_, err := rawPool.Exec(ctx, `REVOKE INSERT, UPDATE ON tenant_notification_settings FROM notification_api`)
+	require.NoError(t, err)
+	t.Cleanup(func() {
+		_, _ = rawPool.Exec(ctx, `GRANT INSERT, UPDATE ON tenant_notification_settings TO notification_api`)
+	})
+
+	appCtx := withTenantCtx(tenantID.String())
+	err = pgcommon.RunInTx(appCtx, appPool, pgcommon.TxOptions{}, func(ctx context.Context, tx pgcommon.Tx) error {
+		_, _, _, e := r.Upsert(ctx, tx, tenantID, uuid.New(),
+			[]string{"in_app"}, nil, 0)
+		return e
+	})
+	require.Error(t, err)
+}
+
+// AC-PUSH-01: PushDeviceRepo.ListActive returns error when SELECT is denied.
+func TestPushDeviceRepo_ListActive_SelectDenied_ReturnsError(t *testing.T) {
+	t.Parallel()
+	appPool, rawPool := setupTestDB(t)
+	r := &repo.PushDeviceRepo{}
+	ctx := context.Background()
+
+	tenantID := uuid.New()
+	userID := uuid.New()
+
+	_, err := rawPool.Exec(ctx, `REVOKE SELECT ON push_devices FROM notification_api`)
+	require.NoError(t, err)
+	t.Cleanup(func() {
+		_, _ = rawPool.Exec(ctx, `GRANT SELECT ON push_devices TO notification_api`)
+	})
+
+	appCtx := withTenantCtx(tenantID.String())
+	err = pgcommon.RunInTx(appCtx, appPool, pgcommon.TxOptions{}, func(ctx context.Context, tx pgcommon.Tx) error {
+		_, e := r.ListActive(ctx, tx, tenantID, userID)
+		return e
+	})
+	require.Error(t, err)
+}
+
+// AC-CHAT-04: ChatRepo.GetUserLinksByTenantUser returns error when SELECT is denied.
+func TestChatRepo_GetUserLinksByTenantUser_SelectDenied_ReturnsError(t *testing.T) {
+	t.Parallel()
+	appPool, rawPool := setupTestDB(t)
+	r := &repo.ChatRepo{}
+	ctx := context.Background()
+
+	tenantID := uuid.New()
+
+	_, err := rawPool.Exec(ctx, `REVOKE SELECT ON chat_user_links FROM notification_api`)
+	require.NoError(t, err)
+	t.Cleanup(func() {
+		_, _ = rawPool.Exec(ctx, `GRANT SELECT ON chat_user_links TO notification_api`)
+	})
+
+	appCtx := withTenantCtx(tenantID.String())
+	err = pgcommon.RunInTx(appCtx, appPool, pgcommon.TxOptions{}, func(ctx context.Context, tx pgcommon.Tx) error {
+		_, e := r.GetUserLinksByTenantUser(ctx, tx, tenantID, uuid.New())
+		return e
+	})
+	require.Error(t, err)
+}
+
+// AC-CHAT-05: ChatRepo.ListIntegrations returns error when SELECT is denied.
+func TestChatRepo_ListIntegrations_SelectDenied_ReturnsError(t *testing.T) {
+	t.Parallel()
+	appPool, rawPool := setupTestDB(t)
+	r := &repo.ChatRepo{}
+	ctx := context.Background()
+
+	tenantID := uuid.New()
+
+	_, err := rawPool.Exec(ctx, `REVOKE SELECT ON chat_integrations FROM notification_api`)
+	require.NoError(t, err)
+	t.Cleanup(func() {
+		_, _ = rawPool.Exec(ctx, `GRANT SELECT ON chat_integrations TO notification_api`)
+	})
+
+	appCtx := withTenantCtx(tenantID.String())
+	err = pgcommon.RunInTx(appCtx, appPool, pgcommon.TxOptions{}, func(ctx context.Context, tx pgcommon.Tx) error {
+		_, e := r.ListIntegrations(ctx, tx, tenantID)
+		return e
+	})
+	require.Error(t, err)
 }

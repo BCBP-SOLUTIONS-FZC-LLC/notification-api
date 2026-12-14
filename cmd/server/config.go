@@ -1,4 +1,4 @@
-package config
+package main
 
 import (
 	"fmt"
@@ -51,7 +51,7 @@ type Config struct {
 }
 
 // Load reads and validates all required environment variables.
-func Load() (*Config, error) {
+func loadConfig() (*Config, error) {
 	c := &Config{
 		DBURL:                        required("DB_URL"),
 		ValkeyAddr:                   required("VALKEY_ADDR"),

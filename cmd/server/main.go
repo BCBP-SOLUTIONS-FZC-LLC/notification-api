@@ -24,7 +24,7 @@ import (
 	"github.com/BCBP-SOLUTIONS-FZC-LLC/notification-api/internal/adapter/outbound/logger"
 	"github.com/BCBP-SOLUTIONS-FZC-LLC/notification-api/internal/adapter/outbound/metrics"
 	"github.com/BCBP-SOLUTIONS-FZC-LLC/notification-api/internal/adapter/outbound/valkey"
-	"github.com/BCBP-SOLUTIONS-FZC-LLC/notification-api/internal/config"
+
 	"github.com/BCBP-SOLUTIONS-FZC-LLC/notification-common/pkg/notifmetrics"
 	"github.com/BCBP-SOLUTIONS-FZC-LLC/notification-common/pkg/schema"
 	gincommon "github.com/BCBP-SOLUTIONS-FZC-LLC/platform-gincommon/v2/pkg/gincommon"
@@ -41,12 +41,12 @@ func main() {
 }
 
 func run() int {
-	cfg, cfgErr := config.Load()
+	cfg, cfgErr := loadConfig()
 	if cfgErr != nil {
 		fmt.Fprintf(os.Stderr, "invalid configuration: %v\n", cfgErr)
 		return 1
 	}
-	if !config.IsDevLike(cfg.Environment) {
+	if !IsDevLike(cfg.Environment) {
 		gin.SetMode(gin.ReleaseMode)
 	}
 

@@ -10,7 +10,7 @@ import (
 	"github.com/BCBP-SOLUTIONS-FZC-LLC/notification-api/internal/adapter/outbound/ses"
 	"github.com/BCBP-SOLUTIONS-FZC-LLC/notification-api/internal/adapter/outbound/userprofile"
 	"github.com/BCBP-SOLUTIONS-FZC-LLC/notification-api/internal/adapter/outbound/valkey"
-	"github.com/BCBP-SOLUTIONS-FZC-LLC/notification-api/internal/config"
+
 	"github.com/BCBP-SOLUTIONS-FZC-LLC/notification-api/internal/core/service"
 	"github.com/BCBP-SOLUTIONS-FZC-LLC/notification-common/pkg/addr"
 	"github.com/BCBP-SOLUTIONS-FZC-LLC/notification-common/pkg/catalog"
@@ -42,7 +42,7 @@ type addrHasher interface {
 }
 
 // buildAdapters creates all external-service clients from cfg.
-func buildAdapters(cfg *config.Config) (*adapters, error) {
+func buildAdapters(cfg *Config) (*adapters, error) {
 	bao, err := openbao.New(cfg.OpenBaoAddr, cfg.OpenBaoToken)
 	if err != nil {
 		return nil, err
@@ -74,7 +74,7 @@ type svcs struct {
 
 // buildServices wires every service. systemSendSvc is created first because
 // slackSvc and teamsSvc inject it for the I-1 revocation path (LLD §5.4 CB-1, CB-2).
-func buildServices(cfg *config.Config, pool *pgcommon.Pool, rdb *redis.Client, unread valkey.UnreadStore, ad *adapters) *svcs {
+func buildServices(cfg *Config, pool *pgcommon.Pool, rdb *redis.Client, unread valkey.UnreadStore, ad *adapters) *svcs {
 	s := &svcs{outbox: &repo.OutboxRepo{}}
 	s.sysSend = service.NewSystemSendService(pool, unread, s.outbox).SetAppBaseURL(cfg.AppBaseURL)
 	s.slack = service.NewSlackService(pool, rdb, service.SlackConfig{

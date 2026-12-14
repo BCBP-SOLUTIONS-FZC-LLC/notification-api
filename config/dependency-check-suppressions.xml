@@ -1,0 +1,40 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  OWASP Dependency-Check suppressions for notification-api.
+
+  Rules:
+    - Every <suppress> must have a <notes> child explaining WHY it is
+      suppressed, WHO approved it, and WHEN it expires.
+    - Use <packageUrl regex="true"> or <cve> to scope suppressions as
+      narrowly as possible — never suppress a whole package unless no
+      CVE filter is available.
+    - Suppressions expire automatically on the `until` date in the notes;
+      re-evaluate at each review (Dependabot / quarterly security review).
+
+  How to add a new suppression:
+    1. Run `make dependency-check` locally and identify the CVE.
+    2. Confirm in the NIST NVD entry that the vulnerable code path
+       is not reachable from notification-api's production binary.
+    3. Add a <suppress> block below with <notes> (why, who, until).
+    4. Open a PR; get a second review from the security-team alias.
+
+  Reference: https://jeremylong.github.io/DependencyCheck/general/suppression.html
+-->
+<suppressions xmlns="https://jeremylong.github.io/DependencyCheck/dependency-suppression.1.3.xsd">
+
+  <!--
+    Example template — remove before shipping to production.
+
+    <suppress>
+      <notes>
+        CVE-XXXX-XXXXX: false positive — the vulnerable function is in the
+        JWT library's CLI tool, which is not compiled into the binary.
+        Approved by: security-team.
+        Expires: 2027-06-30.
+      </notes>
+      <packageUrl regex="true">^pkg:golang/github\.com/golang-jwt/jwt.*$</packageUrl>
+      <cve>CVE-XXXX-XXXXX</cve>
+    </suppress>
+  -->
+
+</suppressions>

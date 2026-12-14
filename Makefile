@@ -71,7 +71,9 @@ help:
 	@echo "  make vet               - go vet (default + postgres build tag)"
 	@echo "  make lint              - golangci-lint (default + postgres build tag)"
 	@echo "  make guards            - NOT-OPS-1 (pgcommon), NOT-OPS-2 (repo table access)"
+	@echo "  make arch-lint         - go-arch-lint: validate Clean Architecture dependency rules"
 	@echo "  make metrics-lint      - Enterprise Platform Observability Standard: .metricslint.yaml"
+	@echo "  make dependency-check  - OWASP Dependency-Check (requires NVD_API_KEY + java)"
 	@echo "  make swag              - regenerate docs/swagger/{docs.go,swagger.json,swagger.yaml} from"
 	@echo "                           handler annotations (requires handler @Summary/@Router annotation)"
 	@echo "  make swag-check        - fail if swagger files are stale (mirrors CI)"
@@ -88,7 +90,7 @@ help:
 	@echo ""
 	@echo "  make build             - compile server binary to bin/notification-api"
 	@echo "  make run               - build then run the server locally"
-	@echo "  make ci                - fmt-check + vet + lint + guards + test-ci + build"
+	@echo "  make ci                - fmt-check + vet + lint + guards + arch-lint + test-ci + build"
 	@echo ""
 	@echo "  make docker-build      - build Docker image (requires go_private_token)"
 	@echo "  make docker-push       - push Docker image"
@@ -149,6 +151,20 @@ mod-verify:
 .PHONY: vuln-check
 vuln-check:
 	$(GO) run golang.org/x/vuln/cmd/govulncheck@latest ./internal/...
+
+# arch-lint: validate Clean Architecture dependency rules.
+# Requires go-arch-lint: go install github.com/fe3dback/go-arch-lint@latest
+# Same scope as iam-org-membership's arch-lint target.
+.PHONY: arch-lint
+arch-lint:
+	go-arch-lint check --project-path .
+
+# dependency-check: run OWASP Dependency-Check locally (requires NVD_API_KEY).
+# Same script CI runs; needs Docker+internet for NVD download on first run.
+.PHONY: dependency-check
+dependency-check:
+	@command -v java >/dev/null || { echo "java not found (brew install openjdk)"; exit 1; }
+	NVD_API_KEY=$${NVD_API_KEY:?set NVD_API_KEY} bash .github/scripts/dependency-check.sh
 
 # ── Lint ─────────────────────────────────────────────────────────────────────
 
@@ -346,9 +362,10 @@ trivy: docker-build
 
 # ── CI ────────────────────────────────────────────────────────────────────────
 
-# ci: full quality gate — fmt-check + vet + lint + guards + test-ci + build.
+# ci: full quality gate — fmt-check + vet + lint + guards + arch-lint + test-ci + build.
+# Mirrors billing's make ci: arch-lint validates Clean Architecture rules.
 .PHONY: ci
-ci: fmt-check vet lint guards test-ci build
+ci: fmt-check vet lint guards arch-lint test-ci build
 
 # ── Clean ─────────────────────────────────────────────────────────────────────
 

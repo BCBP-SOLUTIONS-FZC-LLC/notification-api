@@ -1,0 +1,10 @@
+# Pinned base-image SHA-256 digests for notification-api's Dockerfile.
+# Update with: make pin-base-images  (requires docker + network access)
+# CI (validate-quality.yml, "Dockerfile base image digest check") verifies
+# that the FROM digest in Dockerfile matches the entry here — a Dependabot
+# bump to either file must update the other.
+#
+# Format: <image>:<tag> <sha256>
+golang:1.27.5-alpine sha256:8880bf9b77fb0f31eaf36b526f5a11eeaa808318e3d54468af6ec8771f2229fb
+debian:bookworm-slim sha256:7ff6ba31527b9e336162fa061746c366c4b2032f4d2cff2078bea43f78efe3f8
+gcr.io/distroless/static-debian12:nonroot sha256:afa5c872c891853ca7fcf1f12c3edb23f7eeef36189728842dd51042ff57f7ab

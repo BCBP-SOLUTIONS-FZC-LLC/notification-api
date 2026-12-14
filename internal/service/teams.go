@@ -6,9 +6,9 @@ import (
 	"net/url"
 	"time"
 
-	"github.com/BCBP-SOLUTIONS-FZC-LLC/notification-api/internal/adapters/logger"
-	"github.com/BCBP-SOLUTIONS-FZC-LLC/notification-api/internal/adapters/metrics"
-	"github.com/BCBP-SOLUTIONS-FZC-LLC/notification-api/internal/repo"
+	"github.com/BCBP-SOLUTIONS-FZC-LLC/notification-api/internal/adapter/outbound/logger"
+	"github.com/BCBP-SOLUTIONS-FZC-LLC/notification-api/internal/adapter/outbound/metrics"
+	"github.com/BCBP-SOLUTIONS-FZC-LLC/notification-api/internal/adapter/outbound/postgres"
 	ncstore "github.com/BCBP-SOLUTIONS-FZC-LLC/notification-common/pkg/store"
 	pgcomdomain "github.com/BCBP-SOLUTIONS-FZC-LLC/platform-pgcommon/v2/pkg/domain"
 	pgcommon "github.com/BCBP-SOLUTIONS-FZC-LLC/platform-pgcommon/v2/pkg/pgcommon"

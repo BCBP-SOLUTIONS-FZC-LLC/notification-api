@@ -4,9 +4,9 @@ import (
 	"context"
 	"net/http"
 
-	"github.com/BCBP-SOLUTIONS-FZC-LLC/notification-api/internal/adapters/userprofile"
-	"github.com/BCBP-SOLUTIONS-FZC-LLC/notification-api/internal/middleware"
-	"github.com/BCBP-SOLUTIONS-FZC-LLC/notification-api/internal/repo"
+	"github.com/BCBP-SOLUTIONS-FZC-LLC/notification-api/internal/adapter/inbound/http/middleware"
+	"github.com/BCBP-SOLUTIONS-FZC-LLC/notification-api/internal/adapter/outbound/postgres"
+	"github.com/BCBP-SOLUTIONS-FZC-LLC/notification-api/internal/adapter/outbound/userprofile"
 	pgcommon "github.com/BCBP-SOLUTIONS-FZC-LLC/platform-pgcommon/v2/pkg/pgcommon"
 	"github.com/gin-gonic/gin"
 	"github.com/google/uuid"

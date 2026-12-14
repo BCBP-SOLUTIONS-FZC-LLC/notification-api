@@ -5,7 +5,7 @@ import (
 	"net/http/httptest"
 	"testing"
 
-	"github.com/BCBP-SOLUTIONS-FZC-LLC/notification-api/internal/adapters/userprofile"
+	"github.com/BCBP-SOLUTIONS-FZC-LLC/notification-api/internal/adapter/outbound/userprofile"
 	"github.com/google/uuid"
 	"github.com/stretchr/testify/assert"
 )

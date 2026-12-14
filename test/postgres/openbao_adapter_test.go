@@ -13,7 +13,7 @@ import (
 	"net/http/httptest"
 	"testing"
 
-	"github.com/BCBP-SOLUTIONS-FZC-LLC/notification-api/internal/adapters/openbao"
+	"github.com/BCBP-SOLUTIONS-FZC-LLC/notification-api/internal/adapter/outbound/openbao"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )

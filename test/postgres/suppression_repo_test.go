@@ -10,7 +10,7 @@ import (
 	"crypto/sha256"
 	"testing"
 
-	"github.com/BCBP-SOLUTIONS-FZC-LLC/notification-api/internal/repo"
+	"github.com/BCBP-SOLUTIONS-FZC-LLC/notification-api/internal/adapter/outbound/postgres"
 	pgcommon "github.com/BCBP-SOLUTIONS-FZC-LLC/platform-pgcommon/v2/pkg/pgcommon"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/stretchr/testify/assert"

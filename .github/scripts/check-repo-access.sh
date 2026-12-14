@@ -19,12 +19,12 @@ bad=$(grep -rniE --include='*.go' \
   | grep -v '/migrations/' \
   | grep -v '^\./test/' \
   | grep -v '_test\.go:' \
-  | grep -v '^\./internal/repo/' \
+  | grep -v '^\./internal/adapter/outbound/postgres/' \
   || true)
 
 if [ -n "$bad" ]; then
-  echo "NOT-OPS-2 violation: direct SQL on a notification data model table outside internal/repo:"
+  echo "NOT-OPS-2 violation: direct SQL on a notification data model table outside internal/adapter/outbound/postgres:"
   echo "$bad"
   exit 1
 fi
-echo "NOT-OPS-2: notifications, deliveries, push_devices, chat_integrations and settings only through internal/repo"
+echo "NOT-OPS-2: notifications, deliveries, push_devices, chat_integrations and settings only through internal/adapter/outbound/postgres"

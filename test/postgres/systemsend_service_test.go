@@ -7,7 +7,7 @@ import (
 	"context"
 	"testing"
 
-	"github.com/BCBP-SOLUTIONS-FZC-LLC/notification-api/internal/repo"
+	"github.com/BCBP-SOLUTIONS-FZC-LLC/notification-api/internal/adapter/outbound/postgres"
 	"github.com/BCBP-SOLUTIONS-FZC-LLC/notification-api/internal/service"
 	"github.com/google/uuid"
 	"github.com/stretchr/testify/assert"

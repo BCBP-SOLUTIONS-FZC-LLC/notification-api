@@ -2,8 +2,8 @@ package routes
 
 import (
 	apicontract "github.com/BCBP-SOLUTIONS-FZC-LLC/notification-api/api"
-	"github.com/BCBP-SOLUTIONS-FZC-LLC/notification-api/internal/handler"
-	"github.com/BCBP-SOLUTIONS-FZC-LLC/notification-api/internal/middleware"
+	"github.com/BCBP-SOLUTIONS-FZC-LLC/notification-api/internal/adapter/inbound/http/handler"
+	"github.com/BCBP-SOLUTIONS-FZC-LLC/notification-api/internal/adapter/inbound/http/middleware"
 	gincommon "github.com/BCBP-SOLUTIONS-FZC-LLC/platform-gincommon/v2/pkg/gincommon"
 	"github.com/gin-gonic/gin"
 )

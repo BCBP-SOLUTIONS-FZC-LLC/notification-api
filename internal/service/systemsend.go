@@ -5,8 +5,8 @@ import (
 	"fmt"
 	"time"
 
-	"github.com/BCBP-SOLUTIONS-FZC-LLC/notification-api/internal/repo"
-	"github.com/BCBP-SOLUTIONS-FZC-LLC/notification-api/internal/valkey"
+	"github.com/BCBP-SOLUTIONS-FZC-LLC/notification-api/internal/adapter/outbound/postgres"
+	"github.com/BCBP-SOLUTIONS-FZC-LLC/notification-api/internal/adapter/outbound/valkey"
 	notifdomain "github.com/BCBP-SOLUTIONS-FZC-LLC/notification-common/pkg/domain"
 	notifevents "github.com/BCBP-SOLUTIONS-FZC-LLC/notification-common/pkg/notifevents"
 	pgcomdomain "github.com/BCBP-SOLUTIONS-FZC-LLC/platform-pgcommon/v2/pkg/domain"

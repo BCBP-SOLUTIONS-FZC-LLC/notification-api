@@ -4,7 +4,7 @@ import (
 	"context"
 	"testing"
 
-	"github.com/BCBP-SOLUTIONS-FZC-LLC/notification-api/internal/adapters/ses"
+	"github.com/BCBP-SOLUTIONS-FZC-LLC/notification-api/internal/adapter/outbound/ses"
 	"github.com/stretchr/testify/assert"
 )
 

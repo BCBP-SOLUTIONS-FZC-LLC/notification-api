@@ -5,8 +5,8 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/BCBP-SOLUTIONS-FZC-LLC/notification-api/internal/middleware"
-	"github.com/BCBP-SOLUTIONS-FZC-LLC/notification-api/internal/repo"
+	"github.com/BCBP-SOLUTIONS-FZC-LLC/notification-api/internal/adapter/inbound/http/middleware"
+	"github.com/BCBP-SOLUTIONS-FZC-LLC/notification-api/internal/adapter/outbound/postgres"
 	"github.com/BCBP-SOLUTIONS-FZC-LLC/notification-api/internal/service"
 	"github.com/gin-gonic/gin"
 	"github.com/google/uuid"

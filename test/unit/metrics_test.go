@@ -1,7 +1,7 @@
 package unit
 
 import (
-	"github.com/BCBP-SOLUTIONS-FZC-LLC/notification-api/internal/adapters/metrics"
+	"github.com/BCBP-SOLUTIONS-FZC-LLC/notification-api/internal/adapter/outbound/metrics"
 	"testing"
 
 	"github.com/prometheus/client_golang/prometheus"

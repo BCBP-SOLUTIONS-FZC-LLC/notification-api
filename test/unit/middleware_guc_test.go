@@ -1,7 +1,7 @@
 package unit
 
 import (
-	middleware "github.com/BCBP-SOLUTIONS-FZC-LLC/notification-api/internal/middleware"
+	middleware "github.com/BCBP-SOLUTIONS-FZC-LLC/notification-api/internal/adapter/inbound/http/middleware"
 	"testing"
 
 	gincommon "github.com/BCBP-SOLUTIONS-FZC-LLC/platform-gincommon/v2/pkg/gincommon"

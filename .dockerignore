@@ -1,0 +1,35 @@
+# Git history and CI configuration are not needed in the build context.
+.git
+.github
+.githooks
+
+# Documentation.
+doc/
+docs/
+*.md
+README*
+
+# Test files are compiled at test time only; never in the production image.
+test/
+
+# Coverage artifacts.
+*.out
+.coverage/
+bf_cov.out
+
+# Local environment and secrets — must never enter the build context.
+.env
+.env-example
+.go_private_token
+
+# Trivy suppression — not needed at build time.
+.trivyignore
+
+# Local tooling.
+.golangci.yml
+.metricslint.yaml
+Makefile
+docker-compose.yml
+
+# Binary output.
+bin/

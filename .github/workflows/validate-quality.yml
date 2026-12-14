@@ -1,0 +1,152 @@
+# Reusable workflow — quality gate (LLD §3.2, §11).
+#
+#   workflow hygiene · fmt · tidy · vet · lint (all build tags)
+#   · guards (NOT-OPS-1 pgcommon, NOT-OPS-2 repo table access)
+#   · Observability Standard (metrics-lint, .metricslint.yaml)
+#   · govulncheck · Dockerfile digest pins
+#
+# Called by ci.yml. Gates push; does not gate trivy or smoke (those need
+# validate-test only).
+name: Validate / Quality
+
+"on":
+  workflow_call:
+    inputs:
+      ref:
+        description: 'Git ref to check out (empty = the caller ref)'
+        type: string
+        required: false
+        default: ''
+
+permissions:
+  contents: read
+
+env:
+  FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: 'true'
+  GOPRIVATE: github.com/BCBP-SOLUTIONS-FZC-LLC/*
+  GONOSUMDB: github.com/BCBP-SOLUTIONS-FZC-LLC/*
+
+jobs:
+  quality:
+    name: quality
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ inputs.ref || github.ref }}
+          persist-credentials: false
+          token: ${{ secrets.CI_REPO_READ_TOKEN || github.token }}
+
+      - name: Set up Go
+        uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        with:
+          go-version-file: go.mod
+          cache-dependency-path: |
+            go.sum
+            go.mod
+
+      # GO_PRIVATE_TOKEN is used in this step only, before any code from the
+      # checkout runs. Git reads the token from a credential helper defined in
+      # this step's environment, so it is never written to disk and the later
+      # steps (lint, tests: pull-request code) cannot read it.
+      - name: Download modules and tools (private module access)
+        env:
+          GO_PRIVATE_TOKEN: ${{ secrets.GO_PRIVATE_TOKEN }}
+          GIT_CONFIG_COUNT: '1'
+          GIT_CONFIG_KEY_0: credential.https://github.com.helper
+          GIT_CONFIG_VALUE_0: '!f() { test "$1" = get || exit 0; echo username=x-access-token; echo "password=${GO_PRIVATE_TOKEN}"; }; f'
+        run: |
+          set -euo pipefail
+          go mod download
+          go mod verify
+          # Warm the module cache for the later steps, which run with
+          # GOPROXY=off: default + postgres build tag, the go.mod tools
+          # (golangci-lint) and metricslint (platform-gincommon/v2).
+          go mod tidy -diff >/dev/null || true
+          go list -deps -test ./... >/dev/null
+          go list -deps -test -tags=postgres ./... >/dev/null
+          go list -deps tool github.com/BCBP-SOLUTIONS-FZC-LLC/platform-gincommon/v2/cmd/metricslint >/dev/null
+          go install golang.org/x/vuln/cmd/govulncheck@v1.11.0
+          # metricslint binary — installed from the already-fetched module so
+          # the credential helper is still active; runs with GOPROXY=off after.
+          go install github.com/BCBP-SOLUTIONS-FZC-LLC/platform-gincommon/v2/cmd/metricslint
+
+      # From here on pull-request code runs: no credentials, no module fetch.
+      - name: Drop private module access
+        run: |
+          rm -f ~/.git-credentials
+          git config --global --unset-all credential.helper || true
+          {
+            echo "GOPROXY=off"
+            echo "GOFLAGS=-mod=readonly"
+            echo "GOTOOLCHAIN=local"
+          } >> "$GITHUB_ENV"
+
+      # Workflow files must use literal operators, not HTML entity encodings.
+      - name: Reject HTML-escaped operators in workflow files
+        run: |
+          if grep -REn '&(gt|lt|amp);' .github/workflows/ .github/scripts/; then
+            echo "::error::Workflow or script files contain HTML entities. Use literal operators instead."
+            exit 1
+          fi
+
+      - name: Format check
+        run: |
+          unformatted=$(gofmt -l .)
+          if [ -n "${unformatted}" ]; then
+            echo "${unformatted}" | while IFS= read -r f; do
+              echo "::error file=${f},title=Format check::Not formatted — run 'make fmt'"
+            done
+            exit 1
+          fi
+
+      - name: Tidy check
+        run: |
+          make tidy
+          if ! git diff --exit-code go.mod go.sum; then
+            echo "::error file=go.mod,title=Module drift::go.mod or go.sum is stale — run 'go mod tidy' and commit the result."
+            exit 1
+          fi
+
+      # Default build plus the postgres build tag (tagged test files are vetted too).
+      - name: Vet
+        run: make vet
+
+      # golangci-lint pinned through go.mod's tool directive.
+      - name: Lint
+        run: make lint
+
+      # What an import rule cannot see:
+      #   NOT-OPS-1: SQLSTATE literals / hand-rolled SQLState interfaces /
+      #              session settings must go through platform-pgcommon.
+      #   NOT-OPS-2: raw SQL on notification data model tables
+      #              (notifications, notification_deliveries, push_devices,
+      #               chat_integrations, chat_user_links,
+      #               tenant_notification_settings) only in internal/repo/.
+      - name: Guards
+        run: make guards
+
+      # Enterprise Platform Observability Standard (LLD §11.2):
+      # validates .metricslint.yaml — namespace tier, naming conventions,
+      # label vocabulary, high-cardinality prohibition.
+      - name: Observability standard (metrics-lint)
+        run: make metrics-lint
+
+      - name: Vulnerability check
+        run: |
+          if ! govulncheck ./cmd/... ./internal/...; then
+            echo "::error file=go.mod,title=Vulnerability found::govulncheck reported vulnerabilities — run 'make vuln-check' locally for details."
+            exit 1
+          fi
+
+      # Floating base-image tags can be overwritten upstream; FROM lines must
+      # be digest-pinned (image:tag@sha256:...).
+      - name: Dockerfile base images digest-pinned
+        run: |
+          if grep -E '^FROM [^ @]+:[^ @]+( AS .+)?$' Dockerfile; then
+            echo "::error file=Dockerfile,title=Unpinned base image::FROM lines must be digest-pinned (image:tag@sha256:...)."
+            exit 1
+          fi
+          echo "Dockerfile base images are digest-pinned."

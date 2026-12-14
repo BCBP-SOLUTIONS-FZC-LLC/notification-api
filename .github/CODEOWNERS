@@ -1,0 +1,19 @@
+# Default: every file needs review from the Notification team.
+* @BCBP-SOLUTIONS-FZC-LLC/notification-team
+
+# CI, release and repository automation.
+/.github/ @BCBP-SOLUTIONS-FZC-LLC/notification-team @BCBP-SOLUTIONS-FZC-LLC/platform-team
+
+# Provider callback adapters (Slack HMAC, Teams Bot Framework JWT):
+# security-sensitive — signature bypass is an authentication break.
+/internal/adapter/botframework/ @BCBP-SOLUTIONS-FZC-LLC/notification-team @BCBP-SOLUTIONS-FZC-LLC/platform-team
+/internal/adapter/openbao/ @BCBP-SOLUTIONS-FZC-LLC/notification-team @BCBP-SOLUTIONS-FZC-LLC/platform-team
+
+# Outbox writes — changes must stay atomic with the business DB mutation (OB-1).
+/internal/repo/outbox.go @BCBP-SOLUTIONS-FZC-LLC/notification-team @BCBP-SOLUTIONS-FZC-LLC/platform-team
+
+# Deployment: Helm, network policy, mesh identity, secrets.
+/helm/ @BCBP-SOLUTIONS-FZC-LLC/notification-team @BCBP-SOLUTIONS-FZC-LLC/platform-team
+
+# The design: changes go through the Notification team's sign-off.
+/doc/lld/ @BCBP-SOLUTIONS-FZC-LLC/notification-team

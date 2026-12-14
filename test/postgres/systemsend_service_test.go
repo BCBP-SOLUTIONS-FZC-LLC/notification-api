@@ -22,7 +22,7 @@ func TestSystemSendService_Execute_InsertsNotification(t *testing.T) {
 	_ = rawPool
 	unread := newTestValkey(t)
 	outboxRepo := &repo.OutboxRepo{}
-	svc := service.NewSystemSendService(appPool, unread, outboxRepo)
+	svc := service.NewSystemSendService(repo.NewTxRunner(appPool), &repo.InboxRepo{}, unread, outboxRepo)
 
 	tenantID := uuid.New()
 	userID := uuid.New()
@@ -53,7 +53,7 @@ func TestSystemSendService_Execute_Idempotent(t *testing.T) {
 	_ = rawPool
 	unread := newTestValkey(t)
 	outboxRepo := &repo.OutboxRepo{}
-	svc := service.NewSystemSendService(appPool, unread, outboxRepo)
+	svc := service.NewSystemSendService(repo.NewTxRunner(appPool), &repo.InboxRepo{}, unread, outboxRepo)
 
 	tenantID := uuid.New()
 	userID := uuid.New()
@@ -81,7 +81,7 @@ func TestSystemSendService_Execute_MultipleRecipients(t *testing.T) {
 	_ = rawPool
 	unread := newTestValkey(t)
 	outboxRepo := &repo.OutboxRepo{}
-	svc := service.NewSystemSendService(appPool, unread, outboxRepo)
+	svc := service.NewSystemSendService(repo.NewTxRunner(appPool), &repo.InboxRepo{}, unread, outboxRepo)
 
 	tenantID := uuid.New()
 	user1 := uuid.New()
@@ -107,7 +107,7 @@ func TestSystemSendService_Execute_InvalidTypeCode_ReturnsError(t *testing.T) {
 	_ = rawPool
 	unread := newTestValkey(t)
 	outboxRepo := &repo.OutboxRepo{}
-	svc := service.NewSystemSendService(appPool, unread, outboxRepo)
+	svc := service.NewSystemSendService(repo.NewTxRunner(appPool), &repo.InboxRepo{}, unread, outboxRepo)
 
 	req := domain.SystemSendRequest{
 		TypeCode:   "not.a.system.type",

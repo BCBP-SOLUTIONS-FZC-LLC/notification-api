@@ -24,8 +24,7 @@ func slackSign(secret, timestamp, body string) string {
 // newSlackCallbackSvc builds a SlackCallbackHandler with a real SlackService
 // (only the SigningSecret is needed for VerifySignature tests).
 func newSlackCallbackSvc(signingSecret string) *SlackCallbackHandler {
-	svc := service.NewSlackService(nil, nil,
-		service.SlackConfig{SigningSecret: signingSecret},
+	svc := service.NewSlackService(nil, nil, nil, service.SlackConfig{SigningSecret: signingSecret},
 		nil, nil)
 	return NewSlackCallbackHandler(svc)
 }

@@ -18,13 +18,12 @@ import (
 
 	"github.com/BCBP-SOLUTIONS-FZC-LLC/notification-api/internal/adapter/outbound/logger"
 	"github.com/BCBP-SOLUTIONS-FZC-LLC/notification-api/internal/adapter/outbound/metrics"
-	"github.com/BCBP-SOLUTIONS-FZC-LLC/notification-api/internal/adapter/outbound/postgres"
 	domain "github.com/BCBP-SOLUTIONS-FZC-LLC/notification-api/internal/core/domain"
+	port "github.com/BCBP-SOLUTIONS-FZC-LLC/notification-api/internal/core/port"
 	ncstore "github.com/BCBP-SOLUTIONS-FZC-LLC/notification-common/pkg/store"
 	pgcomdomain "github.com/BCBP-SOLUTIONS-FZC-LLC/platform-pgcommon/v2/pkg/domain"
 	pgcommon "github.com/BCBP-SOLUTIONS-FZC-LLC/platform-pgcommon/v2/pkg/pgcommon"
 	"github.com/google/uuid"
-	"github.com/jackc/pgx/v5"
 	"github.com/redis/go-redis/v9"
 )
 
@@ -49,12 +48,12 @@ var SlackTokenURL = "https://slack.com/api/oauth.v2.access" // nolint:gochecknog
 // SlackService manages the Slack OAuth install flow, token storage in OpenBao,
 // and revocation handling.
 type SlackService struct {
-	pool      *pgcommon.Pool
-	chatRepo  *repo.ChatRepo
+	tx        port.TxRunner
+	chatRepo  port.ChatRepository
 	rdb       *redis.Client
 	cfg       SlackConfig
-	openBao   OpenBaoClient
-	systemSvc *SystemSendService // for I-1 trigger on revocation
+	openBao   port.OpenBaoClient
+	systemSvc port.SystemSendService // for I-1 trigger on revocation
 }
 
 // SlackConfig holds Slack-specific credentials.
@@ -67,18 +66,11 @@ type SlackConfig struct {
 	AppBaseURL    string
 }
 
-// OpenBaoClient abstracts OpenBao KV v2 operations.
-type OpenBaoClient interface {
-	WriteSecret(ctx context.Context, path string, data map[string]any) error
-	DeleteSecret(ctx context.Context, path string) error
-	ReadSecret(ctx context.Context, path string) (map[string]any, error)
-}
-
 // NewSlackService wires up a SlackService.
-func NewSlackService(pool *pgcommon.Pool, rdb *redis.Client, cfg SlackConfig, bao OpenBaoClient, systemSvc *SystemSendService) *SlackService {
+func NewSlackService(tx port.TxRunner, chatRepo port.ChatRepository, rdb *redis.Client, cfg SlackConfig, bao port.OpenBaoClient, systemSvc port.SystemSendService) *SlackService {
 	return &SlackService{
-		pool:      pool,
-		chatRepo:  &repo.ChatRepo{},
+		tx:        tx,
+		chatRepo:  chatRepo,
 		rdb:       rdb,
 		cfg:       cfg,
 		openBao:   bao,
@@ -92,7 +84,7 @@ func (s *SlackService) InstallURL(ctx context.Context, tenantID, userID string) 
 	tID, _ := uuid.Parse(tenantID)
 	var exists bool
 	gucCtx := pgcommon.WithGUCSet(ctx, pgcomdomain.GUCSet{TenantID: tenantID})
-	if err := pgcommon.RunInTx(gucCtx, s.pool, pgx.TxOptions{}, func(ctx context.Context, tx pgx.Tx) error {
+	if err := s.tx.RunInTx(gucCtx, func(ctx context.Context, tx pgcommon.Tx) error {
 		ci, err := s.chatRepo.GetActiveIntegration(ctx, tx, tID, "slack")
 		if err != nil {
 			return err
@@ -170,7 +162,7 @@ func (s *SlackService) HandleCallback(ctx context.Context, state, code string) (
 	}
 
 	gucCtx := pgcommon.WithGUCSet(ctx, pgcomdomain.GUCSet{TenantID: tenantID})
-	err = pgcommon.RunInTx(gucCtx, s.pool, pgx.TxOptions{}, func(ctx context.Context, tx pgx.Tx) error {
+	err = s.tx.RunInTx(gucCtx, func(ctx context.Context, tx pgcommon.Tx) error {
 		return s.chatRepo.InsertIntegration(ctx, tx, ci)
 	})
 	if err != nil {
@@ -188,7 +180,7 @@ func (s *SlackService) Revoke(ctx context.Context, tenantID, adminUserID string)
 
 	var ci *domain.ChatIntegration
 	gucCtx := pgcommon.WithGUCSet(ctx, pgcomdomain.GUCSet{TenantID: tenantID})
-	if err := pgcommon.RunInTx(gucCtx, s.pool, pgx.TxOptions{}, func(ctx context.Context, tx pgx.Tx) error {
+	if err := s.tx.RunInTx(gucCtx, func(ctx context.Context, tx pgcommon.Tx) error {
 		found, err := s.chatRepo.GetActiveIntegration(ctx, tx, tID, "slack")
 		if err != nil {
 			return err
@@ -226,7 +218,7 @@ func (s *SlackService) Revoke(ctx context.Context, tenantID, adminUserID string)
 func (s *SlackService) RevokeByExternalID(ctx context.Context, slackTeamID string) error {
 	var ci *domain.ChatIntegration
 	// No GUC here — tenant not known until we look up by external ID.
-	if err := pgcommon.RunInTx(ctx, s.pool, pgx.TxOptions{}, func(ctx context.Context, tx pgx.Tx) error {
+	if err := s.tx.RunInTx(ctx, func(ctx context.Context, tx pgcommon.Tx) error {
 		found, err := s.chatRepo.GetIntegrationByExternalID(ctx, tx, "slack", slackTeamID)
 		if err != nil {
 			return err
@@ -260,7 +252,7 @@ func (s *SlackService) revoke(ctx context.Context, ci *domain.ChatIntegration, a
 	tenantIDStr := ci.TenantID.String()
 
 	gucCtx := pgcommon.WithGUCSet(ctx, pgcomdomain.GUCSet{TenantID: tenantIDStr})
-	if err := pgcommon.RunInTx(gucCtx, s.pool, pgx.TxOptions{}, func(ctx context.Context, tx pgx.Tx) error {
+	if err := s.tx.RunInTx(gucCtx, func(ctx context.Context, tx pgcommon.Tx) error {
 		if err := s.chatRepo.RevokeIntegration(ctx, tx, ci.ID); err != nil {
 			return err
 		}

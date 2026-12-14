@@ -68,14 +68,14 @@ func buildTeamsCallbackEngine(t testing.TB, validator *botframework.Validator) (
 	t.Cleanup(func() { _ = rdb.Close() })
 	unreadStore := valkey.NewUnreadStore(rdb)
 	outboxRepo := &repo.OutboxRepo{}
-	sysSvc := service.NewSystemSendService(appPool, unreadStore, outboxRepo)
-	slackSvc := service.NewSlackService(appPool, rdb, service.SlackConfig{SigningSecret: "test-signing-secret-must-be-32-bytes-long!!"}, &noopOpenBao{}, sysSvc)
-	teamsSvc := service.NewTeamsService(appPool, rdb, service.TeamsConfig{}, sysSvc)
+	sysSvc := service.NewSystemSendService(repo.NewTxRunner(appPool), &repo.InboxRepo{}, unreadStore, outboxRepo)
+	slackSvc := service.NewSlackService(repo.NewTxRunner(appPool), &repo.ChatRepo{}, rdb, service.SlackConfig{SigningSecret: "test-signing-secret-must-be-32-bytes-long!!"}, &noopOpenBao{}, sysSvc)
+	teamsSvc := service.NewTeamsService(repo.NewTxRunner(appPool), &repo.ChatRepo{}, rdb, service.TeamsConfig{}, sysSvc)
 	reg := metrics.LabeledRegisterer(prometheus.NewRegistry(), "test")
 	metrics.Init(reg)
 	gincfg := gincommon.Config{ServiceName: "notification-api-test", Domain: "notifications", Environment: "test"}
 	h := routes.Handlers{
-		Inbox:          handler.NewInboxHandler(service.NewInboxService(appPool, unreadStore, outboxRepo)),
+		Inbox:          handler.NewInboxHandler(service.NewInboxService(repo.NewTxRunner(appPool), &repo.InboxRepo{}, unreadStore, outboxRepo)),
 		PushDevice:     handler.NewPushDeviceHandler(appPool),
 		Channels:       handler.NewChannelsHandler(appPool, userprofile.New("http://localhost:0"), handler.NoopAddrHasher{}),
 		ChatLinks:      handler.NewChatLinksHandler(appPool),

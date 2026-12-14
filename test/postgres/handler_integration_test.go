@@ -73,14 +73,14 @@ func newHTTPTestEnv(t testing.TB) *httpTestEnv {
 	reg := metrics.LabeledRegisterer(prometheus.NewRegistry(), "test")
 	metrics.Init(reg)
 
-	sysSvc := service.NewSystemSendService(appPool, unreadStore, outboxRepo)
-	inboxSvc := service.NewInboxService(appPool, unreadStore, outboxRepo)
-	slackSvc := service.NewSlackService(appPool, rdb, service.SlackConfig{
+	sysSvc := service.NewSystemSendService(repo.NewTxRunner(appPool), &repo.InboxRepo{}, unreadStore, outboxRepo)
+	inboxSvc := service.NewInboxService(repo.NewTxRunner(appPool), &repo.InboxRepo{}, unreadStore, outboxRepo)
+	slackSvc := service.NewSlackService(repo.NewTxRunner(appPool), &repo.ChatRepo{}, rdb, service.SlackConfig{
 		SigningSecret: "test-signing-secret-must-be-32-bytes-long!!",
 		StateSecret:   "test-state-secret-must-be-32-bytes!",
 		AppBaseURL:    "https://app.example.com",
 	}, &noopOpenBao{}, sysSvc)
-	teamsSvc := service.NewTeamsService(appPool, rdb, service.TeamsConfig{
+	teamsSvc := service.NewTeamsService(repo.NewTxRunner(appPool), &repo.ChatRepo{}, rdb, service.TeamsConfig{
 		StateSecret: "test-state-secret-must-be-32-bytes!",
 		AppBaseURL:  "https://app.example.com",
 	}, sysSvc)
@@ -186,13 +186,13 @@ func TestHTTP_Inbox_MarkRead_ExistingNotification_Returns204(t *testing.T) {
 	t.Cleanup(func() { _ = rdb.Close() })
 	unreadStore := valkey.NewUnreadStore(rdb)
 	outboxRepo := &repo.OutboxRepo{}
-	sysSvc := service.NewSystemSendService(appPool, unreadStore, outboxRepo)
-	inboxSvc := service.NewInboxService(appPool, unreadStore, outboxRepo)
-	slackSvc := service.NewSlackService(appPool, rdb, service.SlackConfig{
+	sysSvc := service.NewSystemSendService(repo.NewTxRunner(appPool), &repo.InboxRepo{}, unreadStore, outboxRepo)
+	inboxSvc := service.NewInboxService(repo.NewTxRunner(appPool), &repo.InboxRepo{}, unreadStore, outboxRepo)
+	slackSvc := service.NewSlackService(repo.NewTxRunner(appPool), &repo.ChatRepo{}, rdb, service.SlackConfig{
 		SigningSecret: "test-signing-secret-must-be-32-bytes-long!!",
 		StateSecret:   "test-state-secret-must-be-32-bytes!",
 	}, &noopOpenBao{}, sysSvc)
-	teamsSvc := service.NewTeamsService(appPool, rdb, service.TeamsConfig{
+	teamsSvc := service.NewTeamsService(repo.NewTxRunner(appPool), &repo.ChatRepo{}, rdb, service.TeamsConfig{
 		StateSecret: "test-state-secret-must-be-32-bytes!",
 	}, sysSvc)
 	reg := metrics.LabeledRegisterer(prometheus.NewRegistry(), "test")
@@ -451,14 +451,14 @@ func newHTTPTestEnvWithUserProfile(t testing.TB) (*httpTestEnv, *httptest.Server
 	reg := metrics.LabeledRegisterer(prometheus.NewRegistry(), "test")
 	metrics.Init(reg)
 
-	sysSvc := service.NewSystemSendService(appPool, unreadStore, outboxRepo)
-	inboxSvc := service.NewInboxService(appPool, unreadStore, outboxRepo)
-	slackSvc := service.NewSlackService(appPool, rdb, service.SlackConfig{
+	sysSvc := service.NewSystemSendService(repo.NewTxRunner(appPool), &repo.InboxRepo{}, unreadStore, outboxRepo)
+	inboxSvc := service.NewInboxService(repo.NewTxRunner(appPool), &repo.InboxRepo{}, unreadStore, outboxRepo)
+	slackSvc := service.NewSlackService(repo.NewTxRunner(appPool), &repo.ChatRepo{}, rdb, service.SlackConfig{
 		SigningSecret: "test-signing-secret-must-be-32-bytes-long!!",
 		StateSecret:   "test-state-secret-must-be-32-bytes!",
 		AppBaseURL:    "https://app.example.com",
 	}, &noopOpenBao{}, sysSvc)
-	teamsSvc := service.NewTeamsService(appPool, rdb, service.TeamsConfig{
+	teamsSvc := service.NewTeamsService(repo.NewTxRunner(appPool), &repo.ChatRepo{}, rdb, service.TeamsConfig{
 		StateSecret: "test-state-secret-must-be-32-bytes!",
 		AppBaseURL:  "https://app.example.com",
 	}, sysSvc)
@@ -568,7 +568,7 @@ func TestSystemSendService_SetAppBaseURL_SetsBaseURL(t *testing.T) {
 	t.Cleanup(func() { _ = rdb.Close() })
 	unreadStore := valkey.NewUnreadStore(rdb)
 	outboxRepo := &repo.OutboxRepo{}
-	svc := service.NewSystemSendService(appPool, unreadStore, outboxRepo)
+	svc := service.NewSystemSendService(repo.NewTxRunner(appPool), &repo.InboxRepo{}, unreadStore, outboxRepo)
 	result := svc.SetAppBaseURL("https://custom.example.com")
 	assert.NotNil(t, result, "SetAppBaseURL must return the service (fluent API)")
 }
@@ -591,12 +591,12 @@ func TestHTTP_TeamsCallback_ConversationUpdate_CoverPath(t *testing.T) {
 	t.Cleanup(func() { _ = rdb.Close() })
 	unreadStore := valkey.NewUnreadStore(rdb)
 	outboxRepo := &repo.OutboxRepo{}
-	sysSvc := service.NewSystemSendService(appPool, unreadStore, outboxRepo)
-	slackSvc := service.NewSlackService(appPool, rdb, service.SlackConfig{
+	sysSvc := service.NewSystemSendService(repo.NewTxRunner(appPool), &repo.InboxRepo{}, unreadStore, outboxRepo)
+	slackSvc := service.NewSlackService(repo.NewTxRunner(appPool), &repo.ChatRepo{}, rdb, service.SlackConfig{
 		SigningSecret: "test-signing-secret-must-be-32-bytes-long!!",
 		StateSecret:   "test-state-secret-must-be-32-bytes!",
 	}, &noopOpenBao{}, sysSvc)
-	teamsSvc := service.NewTeamsService(appPool, rdb, service.TeamsConfig{
+	teamsSvc := service.NewTeamsService(repo.NewTxRunner(appPool), &repo.ChatRepo{}, rdb, service.TeamsConfig{
 		StateSecret: "test-state-secret-must-be-32-bytes!",
 	}, sysSvc)
 
@@ -605,7 +605,7 @@ func TestHTTP_TeamsCallback_ConversationUpdate_CoverPath(t *testing.T) {
 
 	gincfg := gincommon.Config{ServiceName: "notification-api-test", Domain: "notifications", Environment: "test"}
 	h := routes.Handlers{
-		Inbox:          handler.NewInboxHandler(service.NewInboxService(appPool, unreadStore, outboxRepo)),
+		Inbox:          handler.NewInboxHandler(service.NewInboxService(repo.NewTxRunner(appPool), &repo.InboxRepo{}, unreadStore, outboxRepo)),
 		PushDevice:     handler.NewPushDeviceHandler(appPool),
 		Channels:       handler.NewChannelsHandler(appPool, userprofile.New("http://localhost:0"), handler.NoopAddrHasher{}),
 		ChatLinks:      handler.NewChatLinksHandler(appPool),
@@ -661,14 +661,14 @@ func TestHTTP_ChatLinks_Relink_ThenConfirm_WithIntegration(t *testing.T) {
 	t.Cleanup(func() { _ = rdb.Close() })
 	unreadStore := valkey.NewUnreadStore(rdb)
 	outboxRepo := &repo.OutboxRepo{}
-	sysSvc := service.NewSystemSendService(appPool, unreadStore, outboxRepo)
-	slackSvc := service.NewSlackService(appPool, rdb, service.SlackConfig{SigningSecret: "test-signing-secret-must-be-32-bytes-long!!"}, &noopOpenBao{}, sysSvc)
-	teamsSvc := service.NewTeamsService(appPool, rdb, service.TeamsConfig{}, sysSvc)
+	sysSvc := service.NewSystemSendService(repo.NewTxRunner(appPool), &repo.InboxRepo{}, unreadStore, outboxRepo)
+	slackSvc := service.NewSlackService(repo.NewTxRunner(appPool), &repo.ChatRepo{}, rdb, service.SlackConfig{SigningSecret: "test-signing-secret-must-be-32-bytes-long!!"}, &noopOpenBao{}, sysSvc)
+	teamsSvc := service.NewTeamsService(repo.NewTxRunner(appPool), &repo.ChatRepo{}, rdb, service.TeamsConfig{}, sysSvc)
 	reg := metrics.LabeledRegisterer(prometheus.NewRegistry(), "test")
 	metrics.Init(reg)
 	gincfg := gincommon.Config{ServiceName: "notification-api-test", Domain: "notifications", Environment: "test"}
 	h := routes.Handlers{
-		Inbox:          handler.NewInboxHandler(service.NewInboxService(appPool, unreadStore, outboxRepo)),
+		Inbox:          handler.NewInboxHandler(service.NewInboxService(repo.NewTxRunner(appPool), &repo.InboxRepo{}, unreadStore, outboxRepo)),
 		PushDevice:     handler.NewPushDeviceHandler(appPool),
 		Channels:       handler.NewChannelsHandler(appPool, userprofile.New("http://localhost:0"), handler.NoopAddrHasher{}),
 		ChatLinks:      handler.NewChatLinksHandler(appPool),
@@ -709,21 +709,21 @@ func TestHTTP_SlackCallback_AppUninstalled_ValidHMAC(t *testing.T) {
 	t.Cleanup(func() { _ = rdb.Close() })
 	unreadStore := valkey.NewUnreadStore(rdb)
 	outboxRepo := &repo.OutboxRepo{}
-	sysSvc := service.NewSystemSendService(appPool, unreadStore, outboxRepo)
+	sysSvc := service.NewSystemSendService(repo.NewTxRunner(appPool), &repo.InboxRepo{}, unreadStore, outboxRepo)
 
 	const signingSecret = "test-signing-secret-must-be-32-bytes-long!!"
-	slackSvc := service.NewSlackService(appPool, rdb, service.SlackConfig{
+	slackSvc := service.NewSlackService(repo.NewTxRunner(appPool), &repo.ChatRepo{}, rdb, service.SlackConfig{
 		SigningSecret: signingSecret,
 		StateSecret:   "test-state-secret-must-be-32-bytes!",
 		AppBaseURL:    "https://app.example.com",
 	}, &noopOpenBao{}, sysSvc)
-	teamsSvc := service.NewTeamsService(appPool, rdb, service.TeamsConfig{StateSecret: "test-state-secret-must-be-32-bytes!"}, sysSvc)
+	teamsSvc := service.NewTeamsService(repo.NewTxRunner(appPool), &repo.ChatRepo{}, rdb, service.TeamsConfig{StateSecret: "test-state-secret-must-be-32-bytes!"}, sysSvc)
 
 	reg := metrics.LabeledRegisterer(prometheus.NewRegistry(), "test")
 	metrics.Init(reg)
 	gincfg := gincommon.Config{ServiceName: "notification-api-test", Domain: "notifications", Environment: "test"}
 	h := routes.Handlers{
-		Inbox:          handler.NewInboxHandler(service.NewInboxService(appPool, unreadStore, outboxRepo)),
+		Inbox:          handler.NewInboxHandler(service.NewInboxService(repo.NewTxRunner(appPool), &repo.InboxRepo{}, unreadStore, outboxRepo)),
 		PushDevice:     handler.NewPushDeviceHandler(appPool),
 		Channels:       handler.NewChannelsHandler(appPool, userprofile.New("http://localhost:0"), handler.NoopAddrHasher{}),
 		ChatLinks:      handler.NewChatLinksHandler(appPool),
@@ -770,7 +770,7 @@ func TestHTTP_SlackCallback_OAuthFlow_Creates302(t *testing.T) {
 	t.Cleanup(func() { _ = rdb.Close() })
 	unreadStore := valkey.NewUnreadStore(rdb)
 	outboxRepo := &repo.OutboxRepo{}
-	sysSvc := service.NewSystemSendService(appPool, unreadStore, outboxRepo)
+	sysSvc := service.NewSystemSendService(repo.NewTxRunner(appPool), &repo.InboxRepo{}, unreadStore, outboxRepo)
 
 	// Mock Slack token endpoint
 	mockSlack := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
@@ -781,20 +781,20 @@ func TestHTTP_SlackCallback_OAuthFlow_Creates302(t *testing.T) {
 	service.SlackTokenURL = mockSlack.URL + "/api/oauth.v2.access"
 	defer func() { service.SlackTokenURL = oldURL }()
 
-	slackSvc := service.NewSlackService(appPool, rdb, service.SlackConfig{
+	slackSvc := service.NewSlackService(repo.NewTxRunner(appPool), &repo.ChatRepo{}, rdb, service.SlackConfig{
 		ClientID:      "cid",
 		ClientSecret:  "csec",
 		SigningSecret: "test-signing-secret-must-be-32-bytes-long!!",
 		StateSecret:   "test-state-secret-must-be-32-bytes!",
 		AppBaseURL:    "https://app.example.com",
 	}, &noopOpenBao{}, sysSvc)
-	teamsSvc := service.NewTeamsService(appPool, rdb, service.TeamsConfig{StateSecret: "test-state-secret-must-be-32-bytes!"}, sysSvc)
+	teamsSvc := service.NewTeamsService(repo.NewTxRunner(appPool), &repo.ChatRepo{}, rdb, service.TeamsConfig{StateSecret: "test-state-secret-must-be-32-bytes!"}, sysSvc)
 
 	reg := metrics.LabeledRegisterer(prometheus.NewRegistry(), "test")
 	metrics.Init(reg)
 	gincfg := gincommon.Config{ServiceName: "notification-api-test", Domain: "notifications", Environment: "test"}
 	h := routes.Handlers{
-		Inbox:          handler.NewInboxHandler(service.NewInboxService(appPool, unreadStore, outboxRepo)),
+		Inbox:          handler.NewInboxHandler(service.NewInboxService(repo.NewTxRunner(appPool), &repo.InboxRepo{}, unreadStore, outboxRepo)),
 		PushDevice:     handler.NewPushDeviceHandler(appPool),
 		Channels:       handler.NewChannelsHandler(appPool, userprofile.New("http://localhost:0"), handler.NoopAddrHasher{}),
 		ChatLinks:      handler.NewChatLinksHandler(appPool),
@@ -855,9 +855,9 @@ func TestHTTP_Teams_Callback_AdminConsent_Returns302(t *testing.T) {
 	t.Cleanup(func() { _ = rdb.Close() })
 	unreadStore := valkey.NewUnreadStore(rdb)
 	outboxRepo := &repo.OutboxRepo{}
-	sysSvc := service.NewSystemSendService(appPool, unreadStore, outboxRepo)
-	slackSvc := service.NewSlackService(appPool, rdb, service.SlackConfig{SigningSecret: "test-signing-secret-must-be-32-bytes-long!!"}, &noopOpenBao{}, sysSvc)
-	teamsSvc := service.NewTeamsService(appPool, rdb, service.TeamsConfig{
+	sysSvc := service.NewSystemSendService(repo.NewTxRunner(appPool), &repo.InboxRepo{}, unreadStore, outboxRepo)
+	slackSvc := service.NewSlackService(repo.NewTxRunner(appPool), &repo.ChatRepo{}, rdb, service.SlackConfig{SigningSecret: "test-signing-secret-must-be-32-bytes-long!!"}, &noopOpenBao{}, sysSvc)
+	teamsSvc := service.NewTeamsService(repo.NewTxRunner(appPool), &repo.ChatRepo{}, rdb, service.TeamsConfig{
 		BotAppID:    "test-bot-app-id",
 		StateSecret: "test-state-secret-must-be-32-bytes!",
 		AppBaseURL:  "https://app.example.com",
@@ -867,7 +867,7 @@ func TestHTTP_Teams_Callback_AdminConsent_Returns302(t *testing.T) {
 	metrics.Init(reg)
 	gincfg := gincommon.Config{ServiceName: "notification-api-test", Domain: "notifications", Environment: "test"}
 	h := routes.Handlers{
-		Inbox:          handler.NewInboxHandler(service.NewInboxService(appPool, unreadStore, outboxRepo)),
+		Inbox:          handler.NewInboxHandler(service.NewInboxService(repo.NewTxRunner(appPool), &repo.InboxRepo{}, unreadStore, outboxRepo)),
 		PushDevice:     handler.NewPushDeviceHandler(appPool),
 		Channels:       handler.NewChannelsHandler(appPool, userprofile.New("http://localhost:0"), handler.NoopAddrHasher{}),
 		ChatLinks:      handler.NewChatLinksHandler(appPool),
@@ -941,15 +941,15 @@ func TestHTTP_Operator_Resend_FailedDelivery_Returns202(t *testing.T) {
 	t.Cleanup(func() { _ = rdb.Close() })
 	unreadStore := valkey.NewUnreadStore(rdb)
 	outboxRepo := &repo.OutboxRepo{}
-	sysSvc := service.NewSystemSendService(appPool, unreadStore, outboxRepo)
-	slackSvc := service.NewSlackService(appPool, rdb, service.SlackConfig{SigningSecret: "test-signing-secret-must-be-32-bytes-long!!"}, &noopOpenBao{}, sysSvc)
-	teamsSvc := service.NewTeamsService(appPool, rdb, service.TeamsConfig{}, sysSvc)
+	sysSvc := service.NewSystemSendService(repo.NewTxRunner(appPool), &repo.InboxRepo{}, unreadStore, outboxRepo)
+	slackSvc := service.NewSlackService(repo.NewTxRunner(appPool), &repo.ChatRepo{}, rdb, service.SlackConfig{SigningSecret: "test-signing-secret-must-be-32-bytes-long!!"}, &noopOpenBao{}, sysSvc)
+	teamsSvc := service.NewTeamsService(repo.NewTxRunner(appPool), &repo.ChatRepo{}, rdb, service.TeamsConfig{}, sysSvc)
 
 	reg := metrics.LabeledRegisterer(prometheus.NewRegistry(), "test")
 	metrics.Init(reg)
 	gincfg := gincommon.Config{ServiceName: "notification-api-test", Domain: "notifications", Environment: "test"}
 	h := routes.Handlers{
-		Inbox:          handler.NewInboxHandler(service.NewInboxService(appPool, unreadStore, outboxRepo)),
+		Inbox:          handler.NewInboxHandler(service.NewInboxService(repo.NewTxRunner(appPool), &repo.InboxRepo{}, unreadStore, outboxRepo)),
 		PushDevice:     handler.NewPushDeviceHandler(appPool),
 		Channels:       handler.NewChannelsHandler(appPool, userprofile.New("http://localhost:0"), handler.NoopAddrHasher{}),
 		ChatLinks:      handler.NewChatLinksHandler(appPool),
@@ -994,9 +994,9 @@ func TestHTTP_Operator_DeleteSuppression_Existing_Returns204(t *testing.T) {
 	t.Cleanup(func() { _ = rdb.Close() })
 	unreadStore := valkey.NewUnreadStore(rdb)
 	outboxRepo := &repo.OutboxRepo{}
-	sysSvc := service.NewSystemSendService(appPool, unreadStore, outboxRepo)
-	slackSvc := service.NewSlackService(appPool, rdb, service.SlackConfig{SigningSecret: "test-signing-secret-must-be-32-bytes-long!!"}, &noopOpenBao{}, sysSvc)
-	teamsSvc := service.NewTeamsService(appPool, rdb, service.TeamsConfig{}, sysSvc)
+	sysSvc := service.NewSystemSendService(repo.NewTxRunner(appPool), &repo.InboxRepo{}, unreadStore, outboxRepo)
+	slackSvc := service.NewSlackService(repo.NewTxRunner(appPool), &repo.ChatRepo{}, rdb, service.SlackConfig{SigningSecret: "test-signing-secret-must-be-32-bytes-long!!"}, &noopOpenBao{}, sysSvc)
+	teamsSvc := service.NewTeamsService(repo.NewTxRunner(appPool), &repo.ChatRepo{}, rdb, service.TeamsConfig{}, sysSvc)
 
 	reg := metrics.LabeledRegisterer(prometheus.NewRegistry(), "test")
 	metrics.Init(reg)
@@ -1004,7 +1004,7 @@ func TestHTTP_Operator_DeleteSuppression_Existing_Returns204(t *testing.T) {
 	// Use a hasher that matches our HMAC key
 	gincfg := gincommon.Config{ServiceName: "notification-api-test", Domain: "notifications", Environment: "test"}
 	h := routes.Handlers{
-		Inbox:          handler.NewInboxHandler(service.NewInboxService(appPool, unreadStore, outboxRepo)),
+		Inbox:          handler.NewInboxHandler(service.NewInboxService(repo.NewTxRunner(appPool), &repo.InboxRepo{}, unreadStore, outboxRepo)),
 		PushDevice:     handler.NewPushDeviceHandler(appPool),
 		Channels:       handler.NewChannelsHandler(appPool, userprofile.New("http://localhost:0"), handler.NoopAddrHasher{}),
 		ChatLinks:      handler.NewChatLinksHandler(appPool),
@@ -1045,15 +1045,15 @@ func TestHTTP_Slack_ListIntegrations_WithIntegration_ReturnsActive(t *testing.T)
 	t.Cleanup(func() { _ = rdb.Close() })
 	unreadStore := valkey.NewUnreadStore(rdb)
 	outboxRepo := &repo.OutboxRepo{}
-	sysSvc := service.NewSystemSendService(appPool, unreadStore, outboxRepo)
-	slackSvc := service.NewSlackService(appPool, rdb, service.SlackConfig{SigningSecret: "test-signing-secret-must-be-32-bytes-long!!"}, &noopOpenBao{}, sysSvc)
-	teamsSvc := service.NewTeamsService(appPool, rdb, service.TeamsConfig{}, sysSvc)
+	sysSvc := service.NewSystemSendService(repo.NewTxRunner(appPool), &repo.InboxRepo{}, unreadStore, outboxRepo)
+	slackSvc := service.NewSlackService(repo.NewTxRunner(appPool), &repo.ChatRepo{}, rdb, service.SlackConfig{SigningSecret: "test-signing-secret-must-be-32-bytes-long!!"}, &noopOpenBao{}, sysSvc)
+	teamsSvc := service.NewTeamsService(repo.NewTxRunner(appPool), &repo.ChatRepo{}, rdb, service.TeamsConfig{}, sysSvc)
 
 	reg := metrics.LabeledRegisterer(prometheus.NewRegistry(), "test")
 	metrics.Init(reg)
 	gincfg := gincommon.Config{ServiceName: "notification-api-test", Domain: "notifications", Environment: "test"}
 	h := routes.Handlers{
-		Inbox:          handler.NewInboxHandler(service.NewInboxService(appPool, unreadStore, outboxRepo)),
+		Inbox:          handler.NewInboxHandler(service.NewInboxService(repo.NewTxRunner(appPool), &repo.InboxRepo{}, unreadStore, outboxRepo)),
 		PushDevice:     handler.NewPushDeviceHandler(appPool),
 		Channels:       handler.NewChannelsHandler(appPool, userprofile.New("http://localhost:0"), handler.NoopAddrHasher{}),
 		ChatLinks:      handler.NewChatLinksHandler(appPool),
@@ -1118,14 +1118,14 @@ func TestHTTP_Inbox_MarkRead_ThenList_ShowsReadAt(t *testing.T) {
 	t.Cleanup(func() { _ = rdb.Close() })
 	unreadStore := valkey.NewUnreadStore(rdb)
 	outboxRepo := &repo.OutboxRepo{}
-	sysSvc := service.NewSystemSendService(appPool, unreadStore, outboxRepo)
-	slackSvc := service.NewSlackService(appPool, rdb, service.SlackConfig{SigningSecret: "test-signing-secret-must-be-32-bytes-long!!"}, &noopOpenBao{}, sysSvc)
-	teamsSvc := service.NewTeamsService(appPool, rdb, service.TeamsConfig{}, sysSvc)
+	sysSvc := service.NewSystemSendService(repo.NewTxRunner(appPool), &repo.InboxRepo{}, unreadStore, outboxRepo)
+	slackSvc := service.NewSlackService(repo.NewTxRunner(appPool), &repo.ChatRepo{}, rdb, service.SlackConfig{SigningSecret: "test-signing-secret-must-be-32-bytes-long!!"}, &noopOpenBao{}, sysSvc)
+	teamsSvc := service.NewTeamsService(repo.NewTxRunner(appPool), &repo.ChatRepo{}, rdb, service.TeamsConfig{}, sysSvc)
 	reg := metrics.LabeledRegisterer(prometheus.NewRegistry(), "test")
 	metrics.Init(reg)
 	gincfg := gincommon.Config{ServiceName: "notification-api-test", Domain: "notifications", Environment: "test"}
 	h := routes.Handlers{
-		Inbox:          handler.NewInboxHandler(service.NewInboxService(appPool, unreadStore, outboxRepo)),
+		Inbox:          handler.NewInboxHandler(service.NewInboxService(repo.NewTxRunner(appPool), &repo.InboxRepo{}, unreadStore, outboxRepo)),
 		PushDevice:     handler.NewPushDeviceHandler(appPool),
 		Channels:       handler.NewChannelsHandler(appPool, userprofile.New("http://localhost:0"), handler.NoopAddrHasher{}),
 		ChatLinks:      handler.NewChatLinksHandler(appPool),
@@ -1185,14 +1185,14 @@ func TestHTTP_Operator_GetSuppression_WhenSuppressed_Returns200True(t *testing.T
 	t.Cleanup(func() { _ = rdb.Close() })
 	unreadStore := valkey.NewUnreadStore(rdb)
 	outboxRepo := &repo.OutboxRepo{}
-	sysSvc := service.NewSystemSendService(appPool, unreadStore, outboxRepo)
-	slackSvc := service.NewSlackService(appPool, rdb, service.SlackConfig{SigningSecret: "test-signing-secret-must-be-32-bytes-long!!"}, &noopOpenBao{}, sysSvc)
-	teamsSvc := service.NewTeamsService(appPool, rdb, service.TeamsConfig{}, sysSvc)
+	sysSvc := service.NewSystemSendService(repo.NewTxRunner(appPool), &repo.InboxRepo{}, unreadStore, outboxRepo)
+	slackSvc := service.NewSlackService(repo.NewTxRunner(appPool), &repo.ChatRepo{}, rdb, service.SlackConfig{SigningSecret: "test-signing-secret-must-be-32-bytes-long!!"}, &noopOpenBao{}, sysSvc)
+	teamsSvc := service.NewTeamsService(repo.NewTxRunner(appPool), &repo.ChatRepo{}, rdb, service.TeamsConfig{}, sysSvc)
 	reg := metrics.LabeledRegisterer(prometheus.NewRegistry(), "test")
 	metrics.Init(reg)
 	gincfg := gincommon.Config{ServiceName: "notification-api-test", Domain: "notifications", Environment: "test"}
 	h := routes.Handlers{
-		Inbox:          handler.NewInboxHandler(service.NewInboxService(appPool, unreadStore, outboxRepo)),
+		Inbox:          handler.NewInboxHandler(service.NewInboxService(repo.NewTxRunner(appPool), &repo.InboxRepo{}, unreadStore, outboxRepo)),
 		PushDevice:     handler.NewPushDeviceHandler(appPool),
 		Channels:       handler.NewChannelsHandler(appPool, userprofile.New("http://localhost:0"), handler.NoopAddrHasher{}),
 		ChatLinks:      handler.NewChatLinksHandler(appPool),
@@ -1238,7 +1238,7 @@ func TestHTTP_Channels_WithSlackIntegration_ReturnsSlackStatus(t *testing.T) {
 	t.Cleanup(func() { _ = rdb.Close() })
 	unreadStore := valkey.NewUnreadStore(rdb)
 	outboxRepo := &repo.OutboxRepo{}
-	sysSvc := service.NewSystemSendService(appPool, unreadStore, outboxRepo)
+	sysSvc := service.NewSystemSendService(repo.NewTxRunner(appPool), &repo.InboxRepo{}, unreadStore, outboxRepo)
 
 	// Mock user profile that returns email
 	mockUP := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
@@ -1248,13 +1248,13 @@ func TestHTTP_Channels_WithSlackIntegration_ReturnsSlackStatus(t *testing.T) {
 	defer mockUP.Close()
 	upClient := userprofile.New(mockUP.URL)
 
-	slackSvc := service.NewSlackService(appPool, rdb, service.SlackConfig{SigningSecret: "test-signing-secret-must-be-32-bytes-long!!"}, &noopOpenBao{}, sysSvc)
-	teamsSvc := service.NewTeamsService(appPool, rdb, service.TeamsConfig{}, sysSvc)
+	slackSvc := service.NewSlackService(repo.NewTxRunner(appPool), &repo.ChatRepo{}, rdb, service.SlackConfig{SigningSecret: "test-signing-secret-must-be-32-bytes-long!!"}, &noopOpenBao{}, sysSvc)
+	teamsSvc := service.NewTeamsService(repo.NewTxRunner(appPool), &repo.ChatRepo{}, rdb, service.TeamsConfig{}, sysSvc)
 	reg := metrics.LabeledRegisterer(prometheus.NewRegistry(), "test")
 	metrics.Init(reg)
 	gincfg := gincommon.Config{ServiceName: "notification-api-test", Domain: "notifications", Environment: "test"}
 	h := routes.Handlers{
-		Inbox:          handler.NewInboxHandler(service.NewInboxService(appPool, unreadStore, outboxRepo)),
+		Inbox:          handler.NewInboxHandler(service.NewInboxService(repo.NewTxRunner(appPool), &repo.InboxRepo{}, unreadStore, outboxRepo)),
 		PushDevice:     handler.NewPushDeviceHandler(appPool),
 		Channels:       handler.NewChannelsHandler(appPool, upClient, handler.NoopAddrHasher{}),
 		ChatLinks:      handler.NewChatLinksHandler(appPool),
@@ -1353,14 +1353,14 @@ func TestHTTP_Slack_SetDefaultChannel_WithIntegration_Returns200(t *testing.T) {
 	t.Cleanup(func() { _ = rdb.Close() })
 	unreadStore := valkey.NewUnreadStore(rdb)
 	outboxRepo := &repo.OutboxRepo{}
-	sysSvc := service.NewSystemSendService(appPool, unreadStore, outboxRepo)
-	slackSvc := service.NewSlackService(appPool, rdb, service.SlackConfig{SigningSecret: "test-signing-secret-must-be-32-bytes-long!!"}, &noopOpenBao{}, sysSvc)
-	teamsSvc := service.NewTeamsService(appPool, rdb, service.TeamsConfig{}, sysSvc)
+	sysSvc := service.NewSystemSendService(repo.NewTxRunner(appPool), &repo.InboxRepo{}, unreadStore, outboxRepo)
+	slackSvc := service.NewSlackService(repo.NewTxRunner(appPool), &repo.ChatRepo{}, rdb, service.SlackConfig{SigningSecret: "test-signing-secret-must-be-32-bytes-long!!"}, &noopOpenBao{}, sysSvc)
+	teamsSvc := service.NewTeamsService(repo.NewTxRunner(appPool), &repo.ChatRepo{}, rdb, service.TeamsConfig{}, sysSvc)
 	reg := metrics.LabeledRegisterer(prometheus.NewRegistry(), "test")
 	metrics.Init(reg)
 	gincfg := gincommon.Config{ServiceName: "notification-api-test", Domain: "notifications", Environment: "test"}
 	h := routes.Handlers{
-		Inbox:          handler.NewInboxHandler(service.NewInboxService(appPool, unreadStore, outboxRepo)),
+		Inbox:          handler.NewInboxHandler(service.NewInboxService(repo.NewTxRunner(appPool), &repo.InboxRepo{}, unreadStore, outboxRepo)),
 		PushDevice:     handler.NewPushDeviceHandler(appPool),
 		Channels:       handler.NewChannelsHandler(appPool, userprofile.New("http://localhost:0"), handler.NoopAddrHasher{}),
 		ChatLinks:      handler.NewChatLinksHandler(appPool),
@@ -1402,14 +1402,14 @@ func TestHTTP_Teams_SetDefaultChannel_WithIntegration_Returns200(t *testing.T) {
 	t.Cleanup(func() { _ = rdb.Close() })
 	unreadStore := valkey.NewUnreadStore(rdb)
 	outboxRepo := &repo.OutboxRepo{}
-	sysSvc := service.NewSystemSendService(appPool, unreadStore, outboxRepo)
-	slackSvc := service.NewSlackService(appPool, rdb, service.SlackConfig{SigningSecret: "test-signing-secret-must-be-32-bytes-long!!"}, &noopOpenBao{}, sysSvc)
-	teamsSvc := service.NewTeamsService(appPool, rdb, service.TeamsConfig{}, sysSvc)
+	sysSvc := service.NewSystemSendService(repo.NewTxRunner(appPool), &repo.InboxRepo{}, unreadStore, outboxRepo)
+	slackSvc := service.NewSlackService(repo.NewTxRunner(appPool), &repo.ChatRepo{}, rdb, service.SlackConfig{SigningSecret: "test-signing-secret-must-be-32-bytes-long!!"}, &noopOpenBao{}, sysSvc)
+	teamsSvc := service.NewTeamsService(repo.NewTxRunner(appPool), &repo.ChatRepo{}, rdb, service.TeamsConfig{}, sysSvc)
 	reg := metrics.LabeledRegisterer(prometheus.NewRegistry(), "test")
 	metrics.Init(reg)
 	gincfg := gincommon.Config{ServiceName: "notification-api-test", Domain: "notifications", Environment: "test"}
 	h := routes.Handlers{
-		Inbox:          handler.NewInboxHandler(service.NewInboxService(appPool, unreadStore, outboxRepo)),
+		Inbox:          handler.NewInboxHandler(service.NewInboxService(repo.NewTxRunner(appPool), &repo.InboxRepo{}, unreadStore, outboxRepo)),
 		PushDevice:     handler.NewPushDeviceHandler(appPool),
 		Channels:       handler.NewChannelsHandler(appPool, userprofile.New("http://localhost:0"), handler.NoopAddrHasher{}),
 		ChatLinks:      handler.NewChatLinksHandler(appPool),
@@ -1451,17 +1451,17 @@ func TestHTTP_Slack_Install_AlreadyInstalled_Returns409(t *testing.T) {
 	t.Cleanup(func() { _ = rdb.Close() })
 	unreadStore := valkey.NewUnreadStore(rdb)
 	outboxRepo := &repo.OutboxRepo{}
-	sysSvc := service.NewSystemSendService(appPool, unreadStore, outboxRepo)
-	slackSvc := service.NewSlackService(appPool, rdb, service.SlackConfig{
+	sysSvc := service.NewSystemSendService(repo.NewTxRunner(appPool), &repo.InboxRepo{}, unreadStore, outboxRepo)
+	slackSvc := service.NewSlackService(repo.NewTxRunner(appPool), &repo.ChatRepo{}, rdb, service.SlackConfig{
 		SigningSecret: "test-signing-secret-must-be-32-bytes-long!!",
 		StateSecret:   "test-state-secret-must-be-32-bytes!",
 	}, &noopOpenBao{}, sysSvc)
-	teamsSvc := service.NewTeamsService(appPool, rdb, service.TeamsConfig{}, sysSvc)
+	teamsSvc := service.NewTeamsService(repo.NewTxRunner(appPool), &repo.ChatRepo{}, rdb, service.TeamsConfig{}, sysSvc)
 	reg := metrics.LabeledRegisterer(prometheus.NewRegistry(), "test")
 	metrics.Init(reg)
 	gincfg := gincommon.Config{ServiceName: "notification-api-test", Domain: "notifications", Environment: "test"}
 	h := routes.Handlers{
-		Inbox:          handler.NewInboxHandler(service.NewInboxService(appPool, unreadStore, outboxRepo)),
+		Inbox:          handler.NewInboxHandler(service.NewInboxService(repo.NewTxRunner(appPool), &repo.InboxRepo{}, unreadStore, outboxRepo)),
 		PushDevice:     handler.NewPushDeviceHandler(appPool),
 		Channels:       handler.NewChannelsHandler(appPool, userprofile.New("http://localhost:0"), handler.NoopAddrHasher{}),
 		ChatLinks:      handler.NewChatLinksHandler(appPool),
@@ -1502,14 +1502,14 @@ func TestHTTP_Teams_Install_AlreadyInstalled_Returns409(t *testing.T) {
 	t.Cleanup(func() { _ = rdb.Close() })
 	unreadStore := valkey.NewUnreadStore(rdb)
 	outboxRepo := &repo.OutboxRepo{}
-	sysSvc := service.NewSystemSendService(appPool, unreadStore, outboxRepo)
-	slackSvc := service.NewSlackService(appPool, rdb, service.SlackConfig{SigningSecret: "test-signing-secret-must-be-32-bytes-long!!"}, &noopOpenBao{}, sysSvc)
-	teamsSvc := service.NewTeamsService(appPool, rdb, service.TeamsConfig{}, sysSvc)
+	sysSvc := service.NewSystemSendService(repo.NewTxRunner(appPool), &repo.InboxRepo{}, unreadStore, outboxRepo)
+	slackSvc := service.NewSlackService(repo.NewTxRunner(appPool), &repo.ChatRepo{}, rdb, service.SlackConfig{SigningSecret: "test-signing-secret-must-be-32-bytes-long!!"}, &noopOpenBao{}, sysSvc)
+	teamsSvc := service.NewTeamsService(repo.NewTxRunner(appPool), &repo.ChatRepo{}, rdb, service.TeamsConfig{}, sysSvc)
 	reg := metrics.LabeledRegisterer(prometheus.NewRegistry(), "test")
 	metrics.Init(reg)
 	gincfg := gincommon.Config{ServiceName: "notification-api-test", Domain: "notifications", Environment: "test"}
 	h := routes.Handlers{
-		Inbox:          handler.NewInboxHandler(service.NewInboxService(appPool, unreadStore, outboxRepo)),
+		Inbox:          handler.NewInboxHandler(service.NewInboxService(repo.NewTxRunner(appPool), &repo.InboxRepo{}, unreadStore, outboxRepo)),
 		PushDevice:     handler.NewPushDeviceHandler(appPool),
 		Channels:       handler.NewChannelsHandler(appPool, userprofile.New("http://localhost:0"), handler.NoopAddrHasher{}),
 		ChatLinks:      handler.NewChatLinksHandler(appPool),
@@ -1566,14 +1566,14 @@ func TestHTTP_Slack_Uninstall_ActiveIntegration_Returns204(t *testing.T) {
 	t.Cleanup(func() { _ = rdb.Close() })
 	unreadStore := valkey.NewUnreadStore(rdb)
 	outboxRepo := &repo.OutboxRepo{}
-	sysSvc := service.NewSystemSendService(appPool, unreadStore, outboxRepo)
-	slackSvc := service.NewSlackService(appPool, rdb, service.SlackConfig{SigningSecret: "test-signing-secret-must-be-32-bytes-long!!"}, &noopOpenBao{}, sysSvc)
-	teamsSvc := service.NewTeamsService(appPool, rdb, service.TeamsConfig{}, sysSvc)
+	sysSvc := service.NewSystemSendService(repo.NewTxRunner(appPool), &repo.InboxRepo{}, unreadStore, outboxRepo)
+	slackSvc := service.NewSlackService(repo.NewTxRunner(appPool), &repo.ChatRepo{}, rdb, service.SlackConfig{SigningSecret: "test-signing-secret-must-be-32-bytes-long!!"}, &noopOpenBao{}, sysSvc)
+	teamsSvc := service.NewTeamsService(repo.NewTxRunner(appPool), &repo.ChatRepo{}, rdb, service.TeamsConfig{}, sysSvc)
 	reg := metrics.LabeledRegisterer(prometheus.NewRegistry(), "test")
 	metrics.Init(reg)
 	gincfg := gincommon.Config{ServiceName: "notification-api-test", Domain: "notifications", Environment: "test"}
 	h := routes.Handlers{
-		Inbox:          handler.NewInboxHandler(service.NewInboxService(appPool, unreadStore, outboxRepo)),
+		Inbox:          handler.NewInboxHandler(service.NewInboxService(repo.NewTxRunner(appPool), &repo.InboxRepo{}, unreadStore, outboxRepo)),
 		PushDevice:     handler.NewPushDeviceHandler(appPool),
 		Channels:       handler.NewChannelsHandler(appPool, userprofile.New("http://localhost:0"), handler.NoopAddrHasher{}),
 		ChatLinks:      handler.NewChatLinksHandler(appPool),
@@ -1614,14 +1614,14 @@ func TestHTTP_Teams_Uninstall_ActiveIntegration_Returns204(t *testing.T) {
 	t.Cleanup(func() { _ = rdb.Close() })
 	unreadStore := valkey.NewUnreadStore(rdb)
 	outboxRepo := &repo.OutboxRepo{}
-	sysSvc := service.NewSystemSendService(appPool, unreadStore, outboxRepo)
-	slackSvc := service.NewSlackService(appPool, rdb, service.SlackConfig{SigningSecret: "test-signing-secret-must-be-32-bytes-long!!"}, &noopOpenBao{}, sysSvc)
-	teamsSvc := service.NewTeamsService(appPool, rdb, service.TeamsConfig{}, sysSvc)
+	sysSvc := service.NewSystemSendService(repo.NewTxRunner(appPool), &repo.InboxRepo{}, unreadStore, outboxRepo)
+	slackSvc := service.NewSlackService(repo.NewTxRunner(appPool), &repo.ChatRepo{}, rdb, service.SlackConfig{SigningSecret: "test-signing-secret-must-be-32-bytes-long!!"}, &noopOpenBao{}, sysSvc)
+	teamsSvc := service.NewTeamsService(repo.NewTxRunner(appPool), &repo.ChatRepo{}, rdb, service.TeamsConfig{}, sysSvc)
 	reg := metrics.LabeledRegisterer(prometheus.NewRegistry(), "test")
 	metrics.Init(reg)
 	gincfg := gincommon.Config{ServiceName: "notification-api-test", Domain: "notifications", Environment: "test"}
 	h := routes.Handlers{
-		Inbox:          handler.NewInboxHandler(service.NewInboxService(appPool, unreadStore, outboxRepo)),
+		Inbox:          handler.NewInboxHandler(service.NewInboxService(repo.NewTxRunner(appPool), &repo.InboxRepo{}, unreadStore, outboxRepo)),
 		PushDevice:     handler.NewPushDeviceHandler(appPool),
 		Channels:       handler.NewChannelsHandler(appPool, userprofile.New("http://localhost:0"), handler.NoopAddrHasher{}),
 		ChatLinks:      handler.NewChatLinksHandler(appPool),
@@ -1663,9 +1663,9 @@ func TestHTTP_DeliveryStatus_WithSlackIntegration_ReturnsSlackStatus(t *testing.
 	t.Cleanup(func() { _ = rdb.Close() })
 	unreadStore := valkey.NewUnreadStore(rdb)
 	outboxRepo := &repo.OutboxRepo{}
-	sysSvc := service.NewSystemSendService(appPool, unreadStore, outboxRepo)
-	slackSvc := service.NewSlackService(appPool, rdb, service.SlackConfig{SigningSecret: "test-signing-secret-must-be-32-bytes-long!!"}, &noopOpenBao{}, sysSvc)
-	teamsSvc := service.NewTeamsService(appPool, rdb, service.TeamsConfig{}, sysSvc)
+	sysSvc := service.NewSystemSendService(repo.NewTxRunner(appPool), &repo.InboxRepo{}, unreadStore, outboxRepo)
+	slackSvc := service.NewSlackService(repo.NewTxRunner(appPool), &repo.ChatRepo{}, rdb, service.SlackConfig{SigningSecret: "test-signing-secret-must-be-32-bytes-long!!"}, &noopOpenBao{}, sysSvc)
+	teamsSvc := service.NewTeamsService(repo.NewTxRunner(appPool), &repo.ChatRepo{}, rdb, service.TeamsConfig{}, sysSvc)
 
 	// Mock user profile that returns email for the target user
 	mockUP := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
@@ -1679,7 +1679,7 @@ func TestHTTP_DeliveryStatus_WithSlackIntegration_ReturnsSlackStatus(t *testing.
 	metrics.Init(reg)
 	gincfg := gincommon.Config{ServiceName: "notification-api-test", Domain: "notifications", Environment: "test"}
 	h := routes.Handlers{
-		Inbox:          handler.NewInboxHandler(service.NewInboxService(appPool, unreadStore, outboxRepo)),
+		Inbox:          handler.NewInboxHandler(service.NewInboxService(repo.NewTxRunner(appPool), &repo.InboxRepo{}, unreadStore, outboxRepo)),
 		PushDevice:     handler.NewPushDeviceHandler(appPool),
 		Channels:       handler.NewChannelsHandler(appPool, upClient, handler.NoopAddrHasher{}),
 		ChatLinks:      handler.NewChatLinksHandler(appPool),
@@ -1729,15 +1729,15 @@ func TestHTTP_SlackCallback_TokensRevoked_ValidHMAC(t *testing.T) {
 	t.Cleanup(func() { _ = rdb.Close() })
 	unreadStore := valkey.NewUnreadStore(rdb)
 	outboxRepo := &repo.OutboxRepo{}
-	sysSvc := service.NewSystemSendService(appPool, unreadStore, outboxRepo)
+	sysSvc := service.NewSystemSendService(repo.NewTxRunner(appPool), &repo.InboxRepo{}, unreadStore, outboxRepo)
 	signingSecret := "test-signing-secret-must-be-32-bytes-long!!"
-	slackSvc := service.NewSlackService(appPool, rdb, service.SlackConfig{SigningSecret: signingSecret}, &noopOpenBao{}, sysSvc)
-	teamsSvc := service.NewTeamsService(appPool, rdb, service.TeamsConfig{}, sysSvc)
+	slackSvc := service.NewSlackService(repo.NewTxRunner(appPool), &repo.ChatRepo{}, rdb, service.SlackConfig{SigningSecret: signingSecret}, &noopOpenBao{}, sysSvc)
+	teamsSvc := service.NewTeamsService(repo.NewTxRunner(appPool), &repo.ChatRepo{}, rdb, service.TeamsConfig{}, sysSvc)
 	reg := metrics.LabeledRegisterer(prometheus.NewRegistry(), "test")
 	metrics.Init(reg)
 	gincfg := gincommon.Config{ServiceName: "notification-api-test", Domain: "notifications", Environment: "test"}
 	h := routes.Handlers{
-		Inbox:          handler.NewInboxHandler(service.NewInboxService(appPool, unreadStore, outboxRepo)),
+		Inbox:          handler.NewInboxHandler(service.NewInboxService(repo.NewTxRunner(appPool), &repo.InboxRepo{}, unreadStore, outboxRepo)),
 		PushDevice:     handler.NewPushDeviceHandler(appPool),
 		Channels:       handler.NewChannelsHandler(appPool, userprofile.New("http://localhost:0"), handler.NoopAddrHasher{}),
 		ChatLinks:      handler.NewChatLinksHandler(appPool),
@@ -1782,14 +1782,14 @@ func TestHTTP_TeamsCallback_ConsentDenied_ValidState_Returns302(t *testing.T) {
 	t.Cleanup(func() { _ = rdb.Close() })
 	unreadStore := valkey.NewUnreadStore(rdb)
 	outboxRepo := &repo.OutboxRepo{}
-	sysSvc := service.NewSystemSendService(appPool, unreadStore, outboxRepo)
-	slackSvc := service.NewSlackService(appPool, rdb, service.SlackConfig{SigningSecret: "test-signing-secret-must-be-32-bytes-long!!"}, &noopOpenBao{}, sysSvc)
-	teamsSvc := service.NewTeamsService(appPool, rdb, service.TeamsConfig{AppBaseURL: "https://app.example.com"}, sysSvc)
+	sysSvc := service.NewSystemSendService(repo.NewTxRunner(appPool), &repo.InboxRepo{}, unreadStore, outboxRepo)
+	slackSvc := service.NewSlackService(repo.NewTxRunner(appPool), &repo.ChatRepo{}, rdb, service.SlackConfig{SigningSecret: "test-signing-secret-must-be-32-bytes-long!!"}, &noopOpenBao{}, sysSvc)
+	teamsSvc := service.NewTeamsService(repo.NewTxRunner(appPool), &repo.ChatRepo{}, rdb, service.TeamsConfig{AppBaseURL: "https://app.example.com"}, sysSvc)
 	reg := metrics.LabeledRegisterer(prometheus.NewRegistry(), "test")
 	metrics.Init(reg)
 	gincfg := gincommon.Config{ServiceName: "notification-api-test", Domain: "notifications", Environment: "test"}
 	h := routes.Handlers{
-		Inbox:          handler.NewInboxHandler(service.NewInboxService(appPool, unreadStore, outboxRepo)),
+		Inbox:          handler.NewInboxHandler(service.NewInboxService(repo.NewTxRunner(appPool), &repo.InboxRepo{}, unreadStore, outboxRepo)),
 		PushDevice:     handler.NewPushDeviceHandler(appPool),
 		Channels:       handler.NewChannelsHandler(appPool, userprofile.New("http://localhost:0"), handler.NoopAddrHasher{}),
 		ChatLinks:      handler.NewChatLinksHandler(appPool),
@@ -1834,7 +1834,7 @@ func TestHTTP_SlackCallback_AlreadyInstalled_Returns409(t *testing.T) {
 	t.Cleanup(func() { _ = rdb.Close() })
 	unreadStore := valkey.NewUnreadStore(rdb)
 	outboxRepo := &repo.OutboxRepo{}
-	sysSvc := service.NewSystemSendService(appPool, unreadStore, outboxRepo)
+	sysSvc := service.NewSystemSendService(repo.NewTxRunner(appPool), &repo.InboxRepo{}, unreadStore, outboxRepo)
 
 	// Mock token server for OAuth exchange
 	mockSlack := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
@@ -1847,15 +1847,15 @@ func TestHTTP_SlackCallback_AlreadyInstalled_Returns409(t *testing.T) {
 	defer mockSlack.Close()
 	service.SlackTokenURL = mockSlack.URL
 
-	slackSvc := service.NewSlackService(appPool, rdb, service.SlackConfig{
+	slackSvc := service.NewSlackService(repo.NewTxRunner(appPool), &repo.ChatRepo{}, rdb, service.SlackConfig{
 		SigningSecret: "test-signing-secret-must-be-32-bytes-long!!",
 	}, &noopOpenBao{}, sysSvc)
-	teamsSvc := service.NewTeamsService(appPool, rdb, service.TeamsConfig{}, sysSvc)
+	teamsSvc := service.NewTeamsService(repo.NewTxRunner(appPool), &repo.ChatRepo{}, rdb, service.TeamsConfig{}, sysSvc)
 	reg := metrics.LabeledRegisterer(prometheus.NewRegistry(), "test")
 	metrics.Init(reg)
 	gincfg := gincommon.Config{ServiceName: "notification-api-test", Domain: "notifications", Environment: "test"}
 	h := routes.Handlers{
-		Inbox:          handler.NewInboxHandler(service.NewInboxService(appPool, unreadStore, outboxRepo)),
+		Inbox:          handler.NewInboxHandler(service.NewInboxService(repo.NewTxRunner(appPool), &repo.InboxRepo{}, unreadStore, outboxRepo)),
 		PushDevice:     handler.NewPushDeviceHandler(appPool),
 		Channels:       handler.NewChannelsHandler(appPool, userprofile.New("http://localhost:0"), handler.NoopAddrHasher{}),
 		ChatLinks:      handler.NewChatLinksHandler(appPool),
@@ -1910,14 +1910,14 @@ func TestHTTP_Operator_Resend_PendingDelivery_Returns409(t *testing.T) {
 	t.Cleanup(func() { _ = rdb.Close() })
 	unreadStore := valkey.NewUnreadStore(rdb)
 	outboxRepo := &repo.OutboxRepo{}
-	sysSvc := service.NewSystemSendService(appPool, unreadStore, outboxRepo)
-	slackSvc := service.NewSlackService(appPool, rdb, service.SlackConfig{SigningSecret: "test-signing-secret-must-be-32-bytes-long!!"}, &noopOpenBao{}, sysSvc)
-	teamsSvc := service.NewTeamsService(appPool, rdb, service.TeamsConfig{}, sysSvc)
+	sysSvc := service.NewSystemSendService(repo.NewTxRunner(appPool), &repo.InboxRepo{}, unreadStore, outboxRepo)
+	slackSvc := service.NewSlackService(repo.NewTxRunner(appPool), &repo.ChatRepo{}, rdb, service.SlackConfig{SigningSecret: "test-signing-secret-must-be-32-bytes-long!!"}, &noopOpenBao{}, sysSvc)
+	teamsSvc := service.NewTeamsService(repo.NewTxRunner(appPool), &repo.ChatRepo{}, rdb, service.TeamsConfig{}, sysSvc)
 	reg := metrics.LabeledRegisterer(prometheus.NewRegistry(), "test")
 	metrics.Init(reg)
 	gincfg := gincommon.Config{ServiceName: "notification-api-test", Domain: "notifications", Environment: "test"}
 	h := routes.Handlers{
-		Inbox:          handler.NewInboxHandler(service.NewInboxService(appPool, unreadStore, outboxRepo)),
+		Inbox:          handler.NewInboxHandler(service.NewInboxService(repo.NewTxRunner(appPool), &repo.InboxRepo{}, unreadStore, outboxRepo)),
 		PushDevice:     handler.NewPushDeviceHandler(appPool),
 		Channels:       handler.NewChannelsHandler(appPool, userprofile.New("http://localhost:0"), handler.NoopAddrHasher{}),
 		ChatLinks:      handler.NewChatLinksHandler(appPool),
@@ -1979,14 +1979,14 @@ func TestHTTP_TeamsCallback_AlreadyInstalled_Returns409(t *testing.T) {
 	t.Cleanup(func() { _ = rdb.Close() })
 	unreadStore := valkey.NewUnreadStore(rdb)
 	outboxRepo := &repo.OutboxRepo{}
-	sysSvc := service.NewSystemSendService(appPool, unreadStore, outboxRepo)
-	slackSvc := service.NewSlackService(appPool, rdb, service.SlackConfig{SigningSecret: "test-signing-secret-must-be-32-bytes-long!!"}, &noopOpenBao{}, sysSvc)
-	teamsSvc := service.NewTeamsService(appPool, rdb, service.TeamsConfig{AppBaseURL: "https://app.example.com"}, sysSvc)
+	sysSvc := service.NewSystemSendService(repo.NewTxRunner(appPool), &repo.InboxRepo{}, unreadStore, outboxRepo)
+	slackSvc := service.NewSlackService(repo.NewTxRunner(appPool), &repo.ChatRepo{}, rdb, service.SlackConfig{SigningSecret: "test-signing-secret-must-be-32-bytes-long!!"}, &noopOpenBao{}, sysSvc)
+	teamsSvc := service.NewTeamsService(repo.NewTxRunner(appPool), &repo.ChatRepo{}, rdb, service.TeamsConfig{AppBaseURL: "https://app.example.com"}, sysSvc)
 	reg := metrics.LabeledRegisterer(prometheus.NewRegistry(), "test")
 	metrics.Init(reg)
 	gincfg := gincommon.Config{ServiceName: "notification-api-test", Domain: "notifications", Environment: "test"}
 	h := routes.Handlers{
-		Inbox:          handler.NewInboxHandler(service.NewInboxService(appPool, unreadStore, outboxRepo)),
+		Inbox:          handler.NewInboxHandler(service.NewInboxService(repo.NewTxRunner(appPool), &repo.InboxRepo{}, unreadStore, outboxRepo)),
 		PushDevice:     handler.NewPushDeviceHandler(appPool),
 		Channels:       handler.NewChannelsHandler(appPool, userprofile.New("http://localhost:0"), handler.NoopAddrHasher{}),
 		ChatLinks:      handler.NewChatLinksHandler(appPool),

@@ -8,13 +8,12 @@ import (
 
 	"github.com/BCBP-SOLUTIONS-FZC-LLC/notification-api/internal/adapter/outbound/logger"
 	"github.com/BCBP-SOLUTIONS-FZC-LLC/notification-api/internal/adapter/outbound/metrics"
-	"github.com/BCBP-SOLUTIONS-FZC-LLC/notification-api/internal/adapter/outbound/postgres"
 	domain "github.com/BCBP-SOLUTIONS-FZC-LLC/notification-api/internal/core/domain"
+	port "github.com/BCBP-SOLUTIONS-FZC-LLC/notification-api/internal/core/port"
 	ncstore "github.com/BCBP-SOLUTIONS-FZC-LLC/notification-common/pkg/store"
 	pgcomdomain "github.com/BCBP-SOLUTIONS-FZC-LLC/platform-pgcommon/v2/pkg/domain"
 	pgcommon "github.com/BCBP-SOLUTIONS-FZC-LLC/platform-pgcommon/v2/pkg/pgcommon"
 	"github.com/google/uuid"
-	"github.com/jackc/pgx/v5"
 	"github.com/redis/go-redis/v9"
 )
 
@@ -26,11 +25,11 @@ const (
 
 // TeamsService manages the Microsoft Teams admin-consent flow.
 type TeamsService struct {
-	pool      *pgcommon.Pool
-	chatRepo  *repo.ChatRepo
+	tx        port.TxRunner
+	chatRepo  port.ChatRepository
 	rdb       *redis.Client
 	cfg       TeamsConfig
-	systemSvc *SystemSendService // for I-1 trigger on uninstall
+	systemSvc port.SystemSendService // for I-1 trigger on uninstall
 }
 
 // TeamsConfig holds Teams-specific credentials.
@@ -42,10 +41,10 @@ type TeamsConfig struct {
 }
 
 // NewTeamsService wires up a TeamsService.
-func NewTeamsService(pool *pgcommon.Pool, rdb *redis.Client, cfg TeamsConfig, systemSvc *SystemSendService) *TeamsService {
+func NewTeamsService(tx port.TxRunner, chatRepo port.ChatRepository, rdb *redis.Client, cfg TeamsConfig, systemSvc port.SystemSendService) *TeamsService {
 	return &TeamsService{
-		pool:      pool,
-		chatRepo:  &repo.ChatRepo{},
+		tx:        tx,
+		chatRepo:  chatRepo,
 		rdb:       rdb,
 		cfg:       cfg,
 		systemSvc: systemSvc,
@@ -59,7 +58,7 @@ func (s *TeamsService) InstallURL(ctx context.Context, tenantID, userID string) 
 
 	var exists bool
 	gucCtx := pgcommon.WithGUCSet(ctx, pgcomdomain.GUCSet{TenantID: tenantID})
-	if err := pgcommon.RunInTx(gucCtx, s.pool, pgx.TxOptions{}, func(ctx context.Context, tx pgx.Tx) error {
+	if err := s.tx.RunInTx(gucCtx, func(ctx context.Context, tx pgcommon.Tx) error {
 		ci, err := s.chatRepo.GetActiveIntegration(ctx, tx, tID, "teams")
 		if err != nil {
 			return err
@@ -125,7 +124,7 @@ func (s *TeamsService) HandleCallback(ctx context.Context, state, entraTeamID, a
 	}
 
 	gucCtx := pgcommon.WithGUCSet(ctx, pgcomdomain.GUCSet{TenantID: tenantID})
-	err = pgcommon.RunInTx(gucCtx, s.pool, pgx.TxOptions{}, func(ctx context.Context, tx pgx.Tx) error {
+	err = s.tx.RunInTx(gucCtx, func(ctx context.Context, tx pgcommon.Tx) error {
 		return s.chatRepo.InsertIntegration(ctx, tx, ci)
 	})
 	if err != nil {
@@ -144,7 +143,7 @@ func (s *TeamsService) Uninstall(ctx context.Context, tenantID, adminUserID stri
 
 	var ci *domain.ChatIntegration
 	gucCtx := pgcommon.WithGUCSet(ctx, pgcomdomain.GUCSet{TenantID: tenantID})
-	if err := pgcommon.RunInTx(gucCtx, s.pool, pgx.TxOptions{}, func(ctx context.Context, tx pgx.Tx) error {
+	if err := s.tx.RunInTx(gucCtx, func(ctx context.Context, tx pgcommon.Tx) error {
 		found, err := s.chatRepo.GetActiveIntegration(ctx, tx, tID, "teams")
 		if err != nil {
 			return err
@@ -159,7 +158,7 @@ func (s *TeamsService) Uninstall(ctx context.Context, tenantID, adminUserID stri
 	}
 
 	gucCtx2 := pgcommon.WithGUCSet(ctx, pgcomdomain.GUCSet{TenantID: tenantID})
-	if err := pgcommon.RunInTx(gucCtx2, s.pool, pgx.TxOptions{}, func(ctx context.Context, tx pgx.Tx) error {
+	if err := s.tx.RunInTx(gucCtx2, func(ctx context.Context, tx pgcommon.Tx) error {
 		if err := s.chatRepo.RevokeIntegration(ctx, tx, ci.ID); err != nil {
 			return err
 		}

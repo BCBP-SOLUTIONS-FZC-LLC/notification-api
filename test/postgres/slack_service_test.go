@@ -45,7 +45,7 @@ func newSlackSvc(t testing.TB) (*service.SlackService, *miniredis.Miniredis) {
 	t.Cleanup(func() { _ = rdb.Close() })
 	unread := valkey.NewUnreadStore(rdb)
 	outboxRepo := &repo.OutboxRepo{}
-	sysSvc := service.NewSystemSendService(appPool, unread, outboxRepo)
+	sysSvc := service.NewSystemSendService(repo.NewTxRunner(appPool), &repo.InboxRepo{}, unread, outboxRepo)
 
 	cfg := service.SlackConfig{
 		ClientID:      "test-client-id",
@@ -55,7 +55,7 @@ func newSlackSvc(t testing.TB) (*service.SlackService, *miniredis.Miniredis) {
 		RedirectURI:   "https://api.example.com/integrations/slack/callback",
 		AppBaseURL:    "https://app.example.com",
 	}
-	svc := service.NewSlackService(appPool, rdb, cfg, &noopOpenBao{}, sysSvc)
+	svc := service.NewSlackService(repo.NewTxRunner(appPool), &repo.ChatRepo{}, rdb, cfg, &noopOpenBao{}, sysSvc)
 	return svc, mr
 }
 
@@ -95,10 +95,10 @@ func TestSlackService_InstallURL_AlreadyInstalled_ReturnsError(t *testing.T) {
 	t.Cleanup(func() { _ = rdb.Close() })
 	unread := valkey.NewUnreadStore(rdb)
 	outboxRepo := &repo.OutboxRepo{}
-	sysSvc := service.NewSystemSendService(appPool, unread, outboxRepo)
+	sysSvc := service.NewSystemSendService(repo.NewTxRunner(appPool), &repo.InboxRepo{}, unread, outboxRepo)
 	cfg := service.SlackConfig{StateSecret: "test-state-secret-must-be-32-bytes!",
 		SigningSecret: "test-signing-secret-must-be-32-bytes-long!!"}
-	svc := service.NewSlackService(appPool, rdb, cfg, &noopOpenBao{}, sysSvc)
+	svc := service.NewSlackService(repo.NewTxRunner(appPool), &repo.ChatRepo{}, rdb, cfg, &noopOpenBao{}, sysSvc)
 
 	tenantID := uuid.New()
 	// Seed an active Slack integration via rawPool
@@ -123,7 +123,7 @@ func TestSlackService_HandleCallback_CreatesIntegration(t *testing.T) {
 	userID := uuid.New().String()
 	unread := valkey.NewUnreadStore(rdb)
 	outboxRepo := &repo.OutboxRepo{}
-	sysSvc := service.NewSystemSendService(appPool, unread, outboxRepo)
+	sysSvc := service.NewSystemSendService(repo.NewTxRunner(appPool), &repo.InboxRepo{}, unread, outboxRepo)
 
 	// Mock Slack token exchange server
 	slackTeamID := "T-TEST-123"
@@ -145,7 +145,7 @@ func TestSlackService_HandleCallback_CreatesIntegration(t *testing.T) {
 		SigningSecret: "test-signing-secret-must-be-32-bytes-long!!",
 		AppBaseURL:    "https://app.example.com",
 	}
-	svc := service.NewSlackService(appPool, rdb, cfg, &noopOpenBao{}, sysSvc)
+	svc := service.NewSlackService(repo.NewTxRunner(appPool), &repo.ChatRepo{}, rdb, cfg, &noopOpenBao{}, sysSvc)
 
 	// Mint and store state token
 	_, err = svc.InstallURL(context.Background(), tenantID, userID)
@@ -177,13 +177,13 @@ func TestSlackService_Revoke_MarksRevokedAndUnlinks(t *testing.T) {
 	t.Cleanup(func() { _ = rdb.Close() })
 	unread := valkey.NewUnreadStore(rdb)
 	outboxRepo := &repo.OutboxRepo{}
-	sysSvc := service.NewSystemSendService(appPool, unread, outboxRepo)
+	sysSvc := service.NewSystemSendService(repo.NewTxRunner(appPool), &repo.InboxRepo{}, unread, outboxRepo)
 	cfg := service.SlackConfig{
 		SigningSecret: "test-signing-secret-must-be-32-bytes-long!!",
 		StateSecret:   "test-state-secret-must-be-32-bytes!",
 		AppBaseURL:    "https://app.example.com",
 	}
-	svc := service.NewSlackService(appPool, rdb, cfg, &noopOpenBao{}, sysSvc)
+	svc := service.NewSlackService(repo.NewTxRunner(appPool), &repo.ChatRepo{}, rdb, cfg, &noopOpenBao{}, sysSvc)
 
 	tenantID := uuid.New()
 	seedChatIntegration(t, appPool, rawPool, tenantID, "slack")
@@ -204,13 +204,13 @@ func TestSlackService_RevokeByExternalID_RevokesIntegration(t *testing.T) {
 	t.Cleanup(func() { _ = rdb.Close() })
 	unread := valkey.NewUnreadStore(rdb)
 	outboxRepo := &repo.OutboxRepo{}
-	sysSvc := service.NewSystemSendService(appPool, unread, outboxRepo)
+	sysSvc := service.NewSystemSendService(repo.NewTxRunner(appPool), &repo.InboxRepo{}, unread, outboxRepo)
 	cfg := service.SlackConfig{
 		SigningSecret: "test-signing-secret-must-be-32-bytes-long!!",
 		StateSecret:   "test-state-secret-must-be-32-bytes!",
 		AppBaseURL:    "https://app.example.com",
 	}
-	svc := service.NewSlackService(appPool, rdb, cfg, &noopOpenBao{}, sysSvc)
+	svc := service.NewSlackService(repo.NewTxRunner(appPool), &repo.ChatRepo{}, rdb, cfg, &noopOpenBao{}, sysSvc)
 
 	tenantID := uuid.New()
 	ci := seedChatIntegration(t, appPool, rawPool, tenantID, "slack")
@@ -234,9 +234,9 @@ func TestSlackService_RevokeByExternalID_UnknownWorkspace_NoOp(t *testing.T) {
 	t.Cleanup(func() { _ = rdb.Close() })
 	unread := valkey.NewUnreadStore(rdb)
 	outboxRepo := &repo.OutboxRepo{}
-	sysSvc := service.NewSystemSendService(appPool, unread, outboxRepo)
+	sysSvc := service.NewSystemSendService(repo.NewTxRunner(appPool), &repo.InboxRepo{}, unread, outboxRepo)
 	cfg := service.SlackConfig{SigningSecret: "test-signing-secret-must-be-32-bytes-long!!"}
-	svc := service.NewSlackService(appPool, rdb, cfg, &noopOpenBao{}, sysSvc)
+	svc := service.NewSlackService(repo.NewTxRunner(appPool), &repo.ChatRepo{}, rdb, cfg, &noopOpenBao{}, sysSvc)
 
 	err = svc.RevokeByExternalID(context.Background(), "UNKNOWN-WORKSPACE-ID")
 	assert.NoError(t, err, "unknown workspace must be a no-op (not an error)")
@@ -268,13 +268,13 @@ func TestSlackService_slackAuthRevoke_WithMockServer(t *testing.T) {
 	t.Cleanup(func() { _ = rdb.Close() })
 	unreadStore := valkey.NewUnreadStore(rdb)
 	outboxRepo := &repo.OutboxRepo{}
-	sysSvc := service.NewSystemSendService(appPool, unreadStore, outboxRepo)
+	sysSvc := service.NewSystemSendService(repo.NewTxRunner(appPool), &repo.InboxRepo{}, unreadStore, outboxRepo)
 	cfg := service.SlackConfig{
 		SigningSecret: "test-signing-secret-must-be-32-bytes-long!!",
 		StateSecret:   "test-state-secret-must-be-32-bytes!",
 		AppBaseURL:    "https://app.example.com",
 	}
-	svc := service.NewSlackService(appPool, rdb, cfg, &noopOpenBao{}, sysSvc)
+	svc := service.NewSlackService(repo.NewTxRunner(appPool), &repo.ChatRepo{}, rdb, cfg, &noopOpenBao{}, sysSvc)
 
 	tenantID := uuid.New()
 	// Seed integration with a non-nil SecretPath so the Revoke flow reads
@@ -313,12 +313,12 @@ func TestSlackService_Revoke_WithSecretPath_DeletesOpenBaoSecret(t *testing.T) {
 	t.Cleanup(func() { _ = rdb.Close() })
 	unread := valkey.NewUnreadStore(rdb)
 	outboxRepo := &repo.OutboxRepo{}
-	sysSvc := service.NewSystemSendService(appPool, unread, outboxRepo)
+	sysSvc := service.NewSystemSendService(repo.NewTxRunner(appPool), &repo.InboxRepo{}, unread, outboxRepo)
 	cfg := service.SlackConfig{
 		SigningSecret: "test-signing-secret-must-be-32-bytes-long!!",
 		AppBaseURL:    "https://app.example.com",
 	}
-	svc := service.NewSlackService(appPool, rdb, cfg, &noopOpenBao{}, sysSvc)
+	svc := service.NewSlackService(repo.NewTxRunner(appPool), &repo.ChatRepo{}, rdb, cfg, &noopOpenBao{}, sysSvc)
 
 	tenantID := uuid.New()
 	// Seed integration with a SecretPath set via raw pool (bypass RLS)

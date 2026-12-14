@@ -27,14 +27,14 @@ func newTeamsSvc(t testing.TB) *service.TeamsService {
 	t.Cleanup(func() { _ = rdb.Close() })
 	unread := valkey.NewUnreadStore(rdb)
 	outboxRepo := &repo.OutboxRepo{}
-	sysSvc := service.NewSystemSendService(appPool, unread, outboxRepo)
+	sysSvc := service.NewSystemSendService(repo.NewTxRunner(appPool), &repo.InboxRepo{}, unread, outboxRepo)
 	cfg := service.TeamsConfig{
 		BotAppID:    "test-bot-app-id",
 		StateSecret: "test-state-secret-must-be-32-bytes!",
 		RedirectURI: "https://api.example.com/integrations/teams/callback",
 		AppBaseURL:  "https://app.example.com",
 	}
-	return service.NewTeamsService(appPool, rdb, cfg, sysSvc)
+	return service.NewTeamsService(repo.NewTxRunner(appPool), &repo.ChatRepo{}, rdb, cfg, sysSvc)
 }
 
 // T-8-SVC-01: InstallURL stores state token in Valkey and returns consent URL
@@ -48,13 +48,13 @@ func TestTeamsService_InstallURL_StoresStateAndReturnsConsentURL(t *testing.T) {
 	t.Cleanup(func() { _ = rdb.Close() })
 	unread := valkey.NewUnreadStore(rdb)
 	outboxRepo := &repo.OutboxRepo{}
-	sysSvc := service.NewSystemSendService(appPool, unread, outboxRepo)
+	sysSvc := service.NewSystemSendService(repo.NewTxRunner(appPool), &repo.InboxRepo{}, unread, outboxRepo)
 	cfg := service.TeamsConfig{
 		BotAppID:    "my-bot-app-id",
 		StateSecret: "test-state-secret-must-be-32-bytes!",
 		AppBaseURL:  "https://app.example.com",
 	}
-	svc := service.NewTeamsService(appPool, rdb, cfg, sysSvc)
+	svc := service.NewTeamsService(repo.NewTxRunner(appPool), &repo.ChatRepo{}, rdb, cfg, sysSvc)
 
 	tenantID := uuid.New().String()
 	userID := uuid.New().String()
@@ -88,11 +88,11 @@ func TestTeamsService_InstallURL_AlreadyInstalled_ReturnsError(t *testing.T) {
 	t.Cleanup(func() { _ = rdb.Close() })
 	unread := valkey.NewUnreadStore(rdb)
 	outboxRepo := &repo.OutboxRepo{}
-	sysSvc := service.NewSystemSendService(appPool, unread, outboxRepo)
+	sysSvc := service.NewSystemSendService(repo.NewTxRunner(appPool), &repo.InboxRepo{}, unread, outboxRepo)
 	cfg := service.TeamsConfig{
 		StateSecret: "test-state-secret-must-be-32-bytes!",
 	}
-	svc := service.NewTeamsService(appPool, rdb, cfg, sysSvc)
+	svc := service.NewTeamsService(repo.NewTxRunner(appPool), &repo.ChatRepo{}, rdb, cfg, sysSvc)
 
 	tenantID := uuid.New()
 	seedChatIntegration(t, appPool, rawPool, tenantID, "teams")
@@ -113,13 +113,13 @@ func TestTeamsService_HandleCallback_AdminConsentGranted_CreatesIntegration(t *t
 	t.Cleanup(func() { _ = rdb.Close() })
 	unread := valkey.NewUnreadStore(rdb)
 	outboxRepo := &repo.OutboxRepo{}
-	sysSvc := service.NewSystemSendService(appPool, unread, outboxRepo)
+	sysSvc := service.NewSystemSendService(repo.NewTxRunner(appPool), &repo.InboxRepo{}, unread, outboxRepo)
 	cfg := service.TeamsConfig{
 		BotAppID:    "bot-app-id",
 		StateSecret: "test-state-secret-must-be-32-bytes!",
 		AppBaseURL:  "https://app.example.com",
 	}
-	svc := service.NewTeamsService(appPool, rdb, cfg, sysSvc)
+	svc := service.NewTeamsService(repo.NewTxRunner(appPool), &repo.ChatRepo{}, rdb, cfg, sysSvc)
 
 	tenantID := uuid.New().String()
 	userID := uuid.New().String()
@@ -170,9 +170,9 @@ func TestTeamsService_Uninstall_RevokesIntegration(t *testing.T) {
 	t.Cleanup(func() { _ = rdb.Close() })
 	unread := valkey.NewUnreadStore(rdb)
 	outboxRepo := &repo.OutboxRepo{}
-	sysSvc := service.NewSystemSendService(appPool, unread, outboxRepo)
+	sysSvc := service.NewSystemSendService(repo.NewTxRunner(appPool), &repo.InboxRepo{}, unread, outboxRepo)
 	cfg := service.TeamsConfig{StateSecret: "test-state-secret-must-be-32-bytes!"}
-	svc := service.NewTeamsService(appPool, rdb, cfg, sysSvc)
+	svc := service.NewTeamsService(repo.NewTxRunner(appPool), &repo.ChatRepo{}, rdb, cfg, sysSvc)
 
 	tenantID := uuid.New()
 	seedChatIntegration(t, appPool, rawPool, tenantID, "teams")

@@ -5,51 +5,46 @@ import (
 	"fmt"
 	"time"
 
-	"github.com/BCBP-SOLUTIONS-FZC-LLC/notification-api/internal/adapter/outbound/postgres"
-	"github.com/BCBP-SOLUTIONS-FZC-LLC/notification-api/internal/adapter/outbound/valkey"
 	domain "github.com/BCBP-SOLUTIONS-FZC-LLC/notification-api/internal/core/domain"
+	port "github.com/BCBP-SOLUTIONS-FZC-LLC/notification-api/internal/core/port"
 	notifdomain "github.com/BCBP-SOLUTIONS-FZC-LLC/notification-common/pkg/domain"
 	notifevents "github.com/BCBP-SOLUTIONS-FZC-LLC/notification-common/pkg/notifevents"
 	pgcomdomain "github.com/BCBP-SOLUTIONS-FZC-LLC/platform-pgcommon/v2/pkg/domain"
 	pgcommon "github.com/BCBP-SOLUTIONS-FZC-LLC/platform-pgcommon/v2/pkg/pgcommon"
 	"github.com/google/uuid"
-	"github.com/jackc/pgx/v5"
 )
 
 // systemNamespace is the UUID v5 namespace for synthesised system-send event IDs.
-// Using the DNS namespace with a fixed seed makes the ID deterministic across retries.
 var systemNamespace = uuid.MustParse("6ba7b810-9dad-11d1-80b4-00c04fd430c8") // RFC 4122 DNS namespace
 
 // SystemSendService handles POST /internal/v1/notifications/system (I-1).
-// Only types with system_send:true in the catalog are accepted.
+// Only types with system_send:true in the catalog are accepted. Depends only
+// on port interfaces — no concrete adapter types.
 type SystemSendService struct {
-	pool       *pgcommon.Pool
-	inboxRepo  *repo.InboxRepo
-	outboxRepo *repo.OutboxRepo
-	unread     valkey.UnreadStore
+	tx         port.TxRunner
+	inboxRepo  port.InboxRepository
+	outboxRepo port.OutboxRepository
+	unread     port.UnreadCache
 	appBaseURL string
 }
 
-// SetAppBaseURL sets the base URL used to construct deep links in system-send
-// notifications (e.g. https://app.bcbpsolutions.com). If not set, falls back
-// to https://app.bcbpsolutions.com.
+// SetAppBaseURL sets the base URL used to construct deep links.
 func (s *SystemSendService) SetAppBaseURL(url string) *SystemSendService {
 	s.appBaseURL = url
 	return s
 }
 
-// NewSystemSendService wires up a SystemSendService.
-func NewSystemSendService(pool *pgcommon.Pool, unread valkey.UnreadStore, outboxRepo *repo.OutboxRepo) *SystemSendService {
+// NewSystemSendService wires up a SystemSendService with port interfaces.
+func NewSystemSendService(tx port.TxRunner, inboxRepo port.InboxRepository, unread port.UnreadCache, outboxRepo port.OutboxRepository) *SystemSendService {
 	return &SystemSendService{
-		pool:       pool,
-		inboxRepo:  &repo.InboxRepo{},
+		tx:         tx,
+		inboxRepo:  inboxRepo,
 		outboxRepo: outboxRepo,
 		unread:     unread,
 	}
 }
 
-// systemSendTypes is the allowlist of type codes that may be used via I-1.
-// At MVP: only tenant.integration_broken (HLD §8.6).
+// systemSendTypes is the allowlist of type codes usable via I-1.
 var systemSendTypes = map[string]bool{
 	"tenant.integration_broken": true,
 }
@@ -65,10 +60,8 @@ func (s *SystemSendService) Execute(ctx context.Context, req domain.SystemSendRe
 	accepted := 0
 
 	for _, userID := range req.Recipients {
-		// Derive a deterministic source event ID so retries are idempotent.
 		seed := fmt.Sprintf("%s:%s", req.TypeCode, req.TenantID)
 		sourceEventID := uuid.NewSHA1(systemNamespace, []byte(seed))
-
 		notifID := uuid.NewSHA1(systemNamespace,
 			[]byte(sourceEventID.String()+":"+userID.String()+":"+req.TypeCode))
 
@@ -92,15 +85,14 @@ func (s *SystemSendService) Execute(ctx context.Context, req domain.SystemSendRe
 func (s *SystemSendService) writeRecipient(
 	ctx context.Context,
 	tenantIDStr string,
-	tenantID uuid.UUID,
-	userID, notifID, sourceEventID uuid.UUID,
+	tenantID, userID, notifID, sourceEventID uuid.UUID,
 	typeCode, title, body, deepLink string,
 	now time.Time,
 ) (bool, error) {
 	var inserted bool
 
 	gucCtx := pgcommon.WithGUCSet(ctx, pgcomdomain.GUCSet{TenantID: tenantIDStr, UserID: userID.String()})
-	err := pgcommon.RunInTx(gucCtx, s.pool, pgx.TxOptions{}, func(ctx context.Context, tx pgx.Tx) error {
+	err := s.tx.RunInTx(gucCtx, func(ctx context.Context, tx pgcommon.Tx) error {
 		var err error
 		inserted, err = s.inboxRepo.InsertIfNew(ctx, tx, domain.InsertParams{
 			ID:            notifID,
@@ -117,8 +109,6 @@ func (s *SystemSendService) writeRecipient(
 		if err != nil || !inserted {
 			return err
 		}
-
-		// Build NotificationCreated envelope and enqueue it in the same transaction.
 		n := notifdomain.Notification{
 			ID:            notifID,
 			TenantID:      tenantID,
@@ -145,7 +135,7 @@ func (s *SystemSendService) writeRecipient(
 func buildSystemView(typeCode string, data map[string]any, appBaseURL string) (title, body, deepLink string) {
 	base := appBaseURL
 	if base == "" {
-		base = "https://app.bcbpsolutions.com" // fallback for tests / local dev
+		base = "https://app.bcbpsolutions.com"
 	}
 	switch typeCode {
 	case "tenant.integration_broken":

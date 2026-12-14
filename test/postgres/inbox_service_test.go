@@ -37,7 +37,7 @@ func TestInboxService_List_ReturnsNotificationsNewestFirst(t *testing.T) {
 	appPool, rawPool := setupTestDB(t)
 	unread := newTestValkey(t)
 	outboxRepo := &repo.OutboxRepo{}
-	svc := service.NewInboxService(appPool, unread, outboxRepo)
+	svc := service.NewInboxService(repo.NewTxRunner(appPool), &repo.InboxRepo{}, unread, outboxRepo)
 
 	tenantID := uuid.New()
 	userID := uuid.New()
@@ -62,7 +62,7 @@ func TestInboxService_UnreadCount_SQLFallback_WhenCacheMiss(t *testing.T) {
 	appPool, rawPool := setupTestDB(t)
 	unread := newTestValkey(t)
 	outboxRepo := &repo.OutboxRepo{}
-	svc := service.NewInboxService(appPool, unread, outboxRepo)
+	svc := service.NewInboxService(repo.NewTxRunner(appPool), &repo.InboxRepo{}, unread, outboxRepo)
 
 	tenantID := uuid.New()
 	userID := uuid.New()
@@ -81,7 +81,7 @@ func TestInboxService_UnreadCount_ValkeyCacheHit(t *testing.T) {
 	appPool, rawPool := setupTestDB(t)
 	unread := newTestValkey(t)
 	outboxRepo := &repo.OutboxRepo{}
-	svc := service.NewInboxService(appPool, unread, outboxRepo)
+	svc := service.NewInboxService(repo.NewTxRunner(appPool), &repo.InboxRepo{}, unread, outboxRepo)
 
 	tenantID := uuid.New()
 	userID := uuid.New()
@@ -104,7 +104,7 @@ func TestInboxService_MarkRead_SetsReadAtAndUpdatesValkey(t *testing.T) {
 	appPool, rawPool := setupTestDB(t)
 	unread := newTestValkey(t)
 	outboxRepo := &repo.OutboxRepo{}
-	svc := service.NewInboxService(appPool, unread, outboxRepo)
+	svc := service.NewInboxService(repo.NewTxRunner(appPool), &repo.InboxRepo{}, unread, outboxRepo)
 
 	tenantID := uuid.New()
 	userID := uuid.New()
@@ -132,7 +132,7 @@ func TestInboxService_MarkRead_AlreadyRead_IsIdempotent(t *testing.T) {
 	appPool, rawPool := setupTestDB(t)
 	unread := newTestValkey(t)
 	outboxRepo := &repo.OutboxRepo{}
-	svc := service.NewInboxService(appPool, unread, outboxRepo)
+	svc := service.NewInboxService(repo.NewTxRunner(appPool), &repo.InboxRepo{}, unread, outboxRepo)
 
 	tenantID := uuid.New()
 	userID := uuid.New()
@@ -157,7 +157,7 @@ func TestInboxService_MarkRead_NotFound_ReturnsError(t *testing.T) {
 	appPool, _ := setupTestDB(t)
 	unread := newTestValkey(t)
 	outboxRepo := &repo.OutboxRepo{}
-	svc := service.NewInboxService(appPool, unread, outboxRepo)
+	svc := service.NewInboxService(repo.NewTxRunner(appPool), &repo.InboxRepo{}, unread, outboxRepo)
 
 	tenantID := uuid.New()
 	userID := uuid.New()
@@ -174,7 +174,7 @@ func TestInboxService_MarkAllRead_ClearsAllUnread(t *testing.T) {
 	appPool, rawPool := setupTestDB(t)
 	unread := newTestValkey(t)
 	outboxRepo := &repo.OutboxRepo{}
-	svc := service.NewInboxService(appPool, unread, outboxRepo)
+	svc := service.NewInboxService(repo.NewTxRunner(appPool), &repo.InboxRepo{}, unread, outboxRepo)
 
 	tenantID := uuid.New()
 	userID := uuid.New()
@@ -206,7 +206,7 @@ func TestInboxService_MarkAllRead_AlreadyAllRead_IsIdempotent(t *testing.T) {
 	appPool, rawPool := setupTestDB(t)
 	unread := newTestValkey(t)
 	outboxRepo := &repo.OutboxRepo{}
-	svc := service.NewInboxService(appPool, unread, outboxRepo)
+	svc := service.NewInboxService(repo.NewTxRunner(appPool), &repo.InboxRepo{}, unread, outboxRepo)
 
 	tenantID := uuid.New()
 	userID := uuid.New()
@@ -223,7 +223,7 @@ func TestInboxService_Archive_HidesFromList(t *testing.T) {
 	appPool, rawPool := setupTestDB(t)
 	unread := newTestValkey(t)
 	outboxRepo := &repo.OutboxRepo{}
-	svc := service.NewInboxService(appPool, unread, outboxRepo)
+	svc := service.NewInboxService(repo.NewTxRunner(appPool), &repo.InboxRepo{}, unread, outboxRepo)
 
 	tenantID := uuid.New()
 	userID := uuid.New()
@@ -247,7 +247,7 @@ func TestInboxService_Archive_Idempotent(t *testing.T) {
 	appPool, rawPool := setupTestDB(t)
 	unread := newTestValkey(t)
 	outboxRepo := &repo.OutboxRepo{}
-	svc := service.NewInboxService(appPool, unread, outboxRepo)
+	svc := service.NewInboxService(repo.NewTxRunner(appPool), &repo.InboxRepo{}, unread, outboxRepo)
 
 	tenantID := uuid.New()
 	userID := uuid.New()
@@ -264,7 +264,7 @@ func TestInboxService_MarkRead_InvalidTenantID_ReturnsInvalidUUID(t *testing.T) 
 	appPool, _ := setupTestDB(t)
 	unread := newTestValkey(t)
 	outboxRepo := &repo.OutboxRepo{}
-	svc := service.NewInboxService(appPool, unread, outboxRepo)
+	svc := service.NewInboxService(repo.NewTxRunner(appPool), &repo.InboxRepo{}, unread, outboxRepo)
 
 	err := svc.MarkRead(context.Background(), "not-a-uuid", uuid.New().String(), uuid.New().String())
 	require.Error(t, err)
@@ -277,7 +277,7 @@ func TestInboxService_MarkRead_InvalidUserID_ReturnsInvalidUUID(t *testing.T) {
 	appPool, _ := setupTestDB(t)
 	unread := newTestValkey(t)
 	outboxRepo := &repo.OutboxRepo{}
-	svc := service.NewInboxService(appPool, unread, outboxRepo)
+	svc := service.NewInboxService(repo.NewTxRunner(appPool), &repo.InboxRepo{}, unread, outboxRepo)
 
 	err := svc.MarkRead(context.Background(), uuid.New().String(), "not-a-uuid", uuid.New().String())
 	require.Error(t, err)
@@ -290,7 +290,7 @@ func TestInboxService_MarkAllRead_NoNotifications_NoValkeyUpdate(t *testing.T) {
 	appPool, _ := setupTestDB(t)
 	unread := newTestValkey(t)
 	outboxRepo := &repo.OutboxRepo{}
-	svc := service.NewInboxService(appPool, unread, outboxRepo)
+	svc := service.NewInboxService(repo.NewTxRunner(appPool), &repo.InboxRepo{}, unread, outboxRepo)
 
 	tenantID := uuid.New()
 	userID := uuid.New()
@@ -308,7 +308,7 @@ func TestInboxService_MarkAllRead_WithNotifications_SetsValkeyZero(t *testing.T)
 	appPool, rawPool := setupTestDB(t)
 	unread := newTestValkey(t)
 	outboxRepo := &repo.OutboxRepo{}
-	svc := service.NewInboxService(appPool, unread, outboxRepo)
+	svc := service.NewInboxService(repo.NewTxRunner(appPool), &repo.InboxRepo{}, unread, outboxRepo)
 
 	tenantID := uuid.New()
 	userID := uuid.New()

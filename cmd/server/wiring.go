@@ -10,7 +10,6 @@ import (
 	"github.com/BCBP-SOLUTIONS-FZC-LLC/notification-api/internal/adapter/outbound/ses"
 	"github.com/BCBP-SOLUTIONS-FZC-LLC/notification-api/internal/adapter/outbound/userprofile"
 	"github.com/BCBP-SOLUTIONS-FZC-LLC/notification-api/internal/adapter/outbound/valkey"
-
 	"github.com/BCBP-SOLUTIONS-FZC-LLC/notification-api/internal/core/service"
 	"github.com/BCBP-SOLUTIONS-FZC-LLC/notification-common/pkg/addr"
 	"github.com/BCBP-SOLUTIONS-FZC-LLC/notification-common/pkg/catalog"
@@ -65,34 +64,50 @@ func buildAdapters(cfg *Config) (*adapters, error) {
 
 // svcs holds every service instance so buildHandlers can compose them.
 type svcs struct {
-	outbox  *repo.OutboxRepo
 	inbox   *service.InboxService
 	slack   *service.SlackService
 	teams   *service.TeamsService
 	sysSend *service.SystemSendService
 }
 
-// buildServices wires every service. systemSendSvc is created first because
-// slackSvc and teamsSvc inject it for the I-1 revocation path (LLD §5.4 CB-1, CB-2).
+// buildServices wires every service with concrete adapter implementations that
+// satisfy the port interfaces. systemSendSvc is created first because slackSvc
+// and teamsSvc inject it for the I-1 revocation path (LLD §5.4 CB-1, CB-2).
 func buildServices(cfg *Config, pool *pgcommon.Pool, rdb *redis.Client, unread valkey.UnreadStore, ad *adapters) *svcs {
-	s := &svcs{outbox: &repo.OutboxRepo{}}
-	s.sysSend = service.NewSystemSendService(pool, unread, s.outbox).SetAppBaseURL(cfg.AppBaseURL)
-	s.slack = service.NewSlackService(pool, rdb, service.SlackConfig{
+	// Concrete outbound adapters — all satisfy their respective port interfaces.
+	tx := repo.NewTxRunner(pool)
+	inboxRepo := &repo.InboxRepo{}
+	chatRepo := &repo.ChatRepo{}
+	outboxRepo := &repo.OutboxRepo{}
+	unreadCache := unread // valkey.UnreadStore satisfies port.UnreadCache
+
+	sysSend := service.NewSystemSendService(tx, inboxRepo, unreadCache, outboxRepo).
+		SetAppBaseURL(cfg.AppBaseURL)
+
+	slack := service.NewSlackService(tx, chatRepo, rdb, service.SlackConfig{
 		ClientID:      cfg.SlackClientID,
 		ClientSecret:  cfg.SlackClientSecret,
 		SigningSecret: cfg.SlackSigningSecret,
 		StateSecret:   cfg.SlackStateSecret,
 		RedirectURI:   slackCallbackURI,
 		AppBaseURL:    cfg.AppBaseURL,
-	}, ad.bao, s.sysSend)
-	s.teams = service.NewTeamsService(pool, rdb, service.TeamsConfig{
+	}, ad.bao, sysSend)
+
+	teams := service.NewTeamsService(tx, chatRepo, rdb, service.TeamsConfig{
 		BotAppID:    cfg.TeamsBotAppID,
 		StateSecret: cfg.SlackStateSecret,
 		RedirectURI: teamsCallbackURI,
 		AppBaseURL:  cfg.AppBaseURL,
-	}, s.sysSend)
-	s.inbox = service.NewInboxService(pool, unread, s.outbox)
-	return s
+	}, sysSend)
+
+	inbox := service.NewInboxService(tx, inboxRepo, unreadCache, outboxRepo)
+
+	return &svcs{
+		inbox:   inbox,
+		slack:   slack,
+		teams:   teams,
+		sysSend: sysSend,
+	}
 }
 
 // buildHandlers creates every handler instance and returns the bundle that
@@ -116,8 +131,6 @@ func buildHandlers(s *svcs, ad *adapters, pool *pgcommon.Pool) routes.Handlers {
 }
 
 // catalogFn returns the handler function for A-1 (GET /api/v1/notification-types).
-// It reads the notification-common/pkg/catalog in-memory catalog and projects
-// only the fields the preference UI needs (LLD §5.4 A-1).
 func catalogFn() func(locale string) []map[string]any {
 	return func(locale string) []map[string]any {
 		entries := catalog.PublicCatalog(locale)
@@ -138,8 +151,7 @@ func catalogFn() func(locale string) []map[string]any {
 }
 
 // previewFn returns the handler function for O-1 (template preview).
-// TODO: replace stub with render.Renderer.RenderSample from
-// notification-common/pkg/render once the render package is available.
+// TODO: replace stub with render.Renderer.RenderSample from notification-common/pkg/render.
 func previewFn() func(typeCode, channel, locale string) (map[string]any, error) {
 	return func(typeCode, channel, locale string) (map[string]any, error) {
 		return map[string]any{"type_code": typeCode, "channel": channel, "locale": locale}, nil

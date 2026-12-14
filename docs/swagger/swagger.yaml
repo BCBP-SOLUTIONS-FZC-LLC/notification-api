@@ -1,0 +1,33 @@
+swagger: "2.0"
+info:
+  title: notification-api
+  version: "1.0"
+  description: >
+    Notification API — in-app inbox, push device registration, Slack/Teams
+    integration, provider callbacks, and operator management (LLD §5).
+
+    **Identity.** Only from gateway- or mesh-injected x-user-id, x-tenant-id
+    and x-tenant-roles (§5.1, API-1), never the body. Errors are RFC 9457
+    problems (application/problem+json) with the §17 error code.
+  contact:
+    name: BCBP Solutions
+  license:
+    name: Proprietary
+basePath: /api/v1
+paths: {}
+securityDefinitions:
+  UserID:
+    type: apiKey
+    name: x-user-id
+    in: header
+    description: Authenticated user UUID injected by the gateway (API-1).
+  TenantID:
+    type: apiKey
+    name: x-tenant-id
+    in: header
+    description: Tenant UUID injected by the gateway; sets the RLS context (RLS-1).
+  TenantRoles:
+    type: apiKey
+    name: x-tenant-roles
+    in: header
+    description: Comma-separated tenant roles injected by the gateway.

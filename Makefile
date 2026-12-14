@@ -72,6 +72,9 @@ help:
 	@echo "  make lint              - golangci-lint (default + postgres build tag)"
 	@echo "  make guards            - NOT-OPS-1 (pgcommon), NOT-OPS-2 (repo table access)"
 	@echo "  make metrics-lint      - Enterprise Platform Observability Standard: .metricslint.yaml"
+	@echo "  make swag              - regenerate docs/swagger/{docs.go,swagger.json,swagger.yaml} from"
+	@echo "                           handler annotations (requires handler @Summary/@Router annotation)"
+	@echo "  make swag-check        - fail if swagger files are stale (mirrors CI)"
 	@echo ""
 	@echo "  make test              - all tests: unit + postgres (requires Docker)"
 	@echo "  make test-ci           - unit + postgres in parallel, merge coverage (CI gate)"
@@ -169,6 +172,24 @@ guards:
 .PHONY: metrics-lint
 metrics-lint:
 	metricslint --config .metricslint.yaml ./...
+
+# swag: regenerate docs/swagger/{docs.go,swagger.json,swagger.yaml} from the
+# handler annotations (cmd/server/swagger_info.go global + per-handler @Router).
+# Same as commercial-billing. Run after adding @Summary / @Router to handlers.
+.PHONY: swag
+swag:
+	$(GO) tool swag init \
+	  -g swagger_info.go \
+	  -d cmd/server,internal/handler \
+	  --output docs/swagger \
+	  --parseDependency \
+	  --parseInternal
+	@echo "docs/swagger/{docs.go,swagger.json,swagger.yaml} regenerated"
+
+# swag-check: fail when handler annotations diverge from the checked-in files.
+.PHONY: swag-check
+swag-check:
+	bash .github/scripts/check-swagger-stale.sh
 
 # ── Tests — private suite targets (write per-suite .coverage/*.out) ──────────
 

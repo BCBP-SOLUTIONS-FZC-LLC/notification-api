@@ -1,0 +1,32 @@
+{
+  "swagger": "2.0",
+  "info": {
+    "description": "Notification API — in-app inbox, push device registration, Slack/Teams integration, provider callbacks, and operator management (LLD §5).\n\n**Identity.** Only from gateway- or mesh-injected x-user-id, x-tenant-id and x-tenant-roles (§5.1, API-1), never the body. Errors are RFC 9457 problems (application/problem+json) with the §17 error code.\n\n**Route groups.**  `/api/v1/notifications/*`, `/api/v1/me/*`, `/api/v1/push-devices/*`, `/api/v1/notification-types` — authenticated users.  `/api/v1/tenant/*` — tenant admins (tenant_admin or tenant_owner).  `/api/v1/operator/*` — platform operators (platform_operator; 403 until operator path is live).  `/hooks/*`, `/integrations/*/callback` — provider callbacks (Slack HMAC / Teams JWT, no gateway auth).  `/internal/v1/*` — mesh-only (notification-jobs SA; Istio AuthorizationPolicy).",
+    "title": "notification-api",
+    "contact": { "name": "BCBP Solutions" },
+    "license": { "name": "Proprietary" },
+    "version": "1.0"
+  },
+  "basePath": "/api/v1",
+  "paths": {},
+  "securityDefinitions": {
+    "UserID": {
+      "description": "Authenticated user UUID injected by the gateway (API-1).",
+      "type": "apiKey",
+      "name": "x-user-id",
+      "in": "header"
+    },
+    "TenantID": {
+      "description": "Tenant UUID injected by the gateway; sets the RLS context (RLS-1).",
+      "type": "apiKey",
+      "name": "x-tenant-id",
+      "in": "header"
+    },
+    "TenantRoles": {
+      "description": "Comma-separated tenant roles injected by the gateway.",
+      "type": "apiKey",
+      "name": "x-tenant-roles",
+      "in": "header"
+    }
+  }
+}

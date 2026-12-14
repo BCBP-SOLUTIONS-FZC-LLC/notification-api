@@ -112,6 +112,13 @@ func (c *Config) validate() error {
 	return nil
 }
 
+// IsDevLike reports whether env is a development-like environment (local,
+// dev, or test). Used by the server to pick human-readable log format and
+// gin's debug mode.
+func IsDevLike(env string) bool {
+	return env == "development" || env == "dev" || env == "test"
+}
+
 func required(key string) string { return os.Getenv(key) }
 func optional(key string) string { return os.Getenv(key) }
 

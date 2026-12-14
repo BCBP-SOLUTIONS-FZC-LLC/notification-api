@@ -1,29 +1,30 @@
+// Command server is notification-api's composition root (LLD §3): it loads
+// and validates configuration (§12), builds the logger, tracing and metrics
+// (gincommon v2), opens the app pool (notification_api, RLS enforced), checks
+// the schema version gate (§4.5), connects to Valkey, wires every adapter,
+// service and handler, serves the API on PORT and metrics on METRICS_PORT,
+// and shuts down gracefully within the budget in lifecycle.go.
+//
+// notification-api has no in-pod background workers: the outbox relay, inbox
+// routing and CronJobs all live in notification-router and notification-jobs.
 package main
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"net/http"
 	"os"
 	"os/signal"
+	"strconv"
 	"syscall"
 	"time"
 
-	"github.com/BCBP-SOLUTIONS-FZC-LLC/notification-api/internal/adapter/auditlog"
-	"github.com/BCBP-SOLUTIONS-FZC-LLC/notification-api/internal/adapter/botframework"
-	"github.com/BCBP-SOLUTIONS-FZC-LLC/notification-api/internal/adapter/openbao"
-	"github.com/BCBP-SOLUTIONS-FZC-LLC/notification-api/internal/adapter/ses"
-	"github.com/BCBP-SOLUTIONS-FZC-LLC/notification-api/internal/adapter/userprofile"
 	"github.com/BCBP-SOLUTIONS-FZC-LLC/notification-api/internal/config"
-	"github.com/BCBP-SOLUTIONS-FZC-LLC/notification-api/internal/handler"
 	"github.com/BCBP-SOLUTIONS-FZC-LLC/notification-api/internal/logger"
 	"github.com/BCBP-SOLUTIONS-FZC-LLC/notification-api/internal/metrics"
-	"github.com/BCBP-SOLUTIONS-FZC-LLC/notification-api/internal/repo"
 	"github.com/BCBP-SOLUTIONS-FZC-LLC/notification-api/internal/routes"
-	"github.com/BCBP-SOLUTIONS-FZC-LLC/notification-api/internal/service"
 	"github.com/BCBP-SOLUTIONS-FZC-LLC/notification-api/internal/valkey"
-	"github.com/BCBP-SOLUTIONS-FZC-LLC/notification-common/pkg/addr"
-	"github.com/BCBP-SOLUTIONS-FZC-LLC/notification-common/pkg/catalog"
 	"github.com/BCBP-SOLUTIONS-FZC-LLC/notification-common/pkg/notifmetrics"
 	"github.com/BCBP-SOLUTIONS-FZC-LLC/notification-common/pkg/schema"
 	gincommon "github.com/BCBP-SOLUTIONS-FZC-LLC/platform-gincommon/v2/pkg/gincommon"
@@ -32,73 +33,94 @@ import (
 	"github.com/redis/go-redis/v9"
 )
 
-func main() {
-	ctx := context.Background()
+// buildVersion is injected with -ldflags at build time (Dockerfile ARG BUILD_VERSION).
+var buildVersion = "dev"
 
-	// --- Platform logger ---------------------------------------------------
-	// Initialize early so all startup logs go through the platform logger.
-	// ObservabilityMiddlewares will enrich per-request log lines with
-	// request_id, tenant_id, and user_id (§11.4).
-	//
-	// Use stdlib log for pre-logger-init fatals; after logger is ready,
-	// use log.Error + os.Exit(1) (port.Logger has no Fatal by design).
+func main() {
+	os.Exit(run())
+}
+
+func run() int {
 	cfg, cfgErr := config.Load()
 	if cfgErr != nil {
-		fmt.Fprintf(os.Stderr, "config load failed: %v\n", cfgErr)
-		os.Exit(1)
+		fmt.Fprintf(os.Stderr, "invalid configuration: %v\n", cfgErr)
+		return 1
+	}
+	if !config.IsDevLike(cfg.Environment) {
+		gin.SetMode(gin.ReleaseMode)
 	}
 
-	log, err := logger.New(cfg.Environment)
+	log, err := logger.New(loggerEnv(cfg.Environment))
 	if err != nil {
-		fmt.Fprintf(os.Stderr, "logger init failed: %v\n", err)
-		os.Exit(1)
+		fmt.Fprintf(os.Stderr, "init logger: %v\n", err)
+		return 1
+	}
+	// Deferred first so it runs last: every log line of the shutdown sequence
+	// (pool drain, tracing) is written before the logger and tracer flush.
+	defer func() {
+		if err := gincommon.Shutdown(log); err != nil {
+			fmt.Fprintf(os.Stderr, "flush logger/tracer: %v\n", err)
+		}
+	}()
+
+	ginCfg := gincommon.Config{
+		Logger:          log,
+		ServiceName:     "notification-api",
+		BuildVersion:    buildVersion,
+		Domain:          "notifications",
+		Environment:     cfg.Environment,
+		RequestTimeout:  requestTimeout,
+		ProblemTypeBase: "https://errors.bcbpsolutions.com",
 	}
 
-	// --- Prometheus metrics ------------------------------------------------
-	// Enterprise Platform Observability Standard: const labels injected centrally
-	// (Standard Rule 8) via prometheus.WrapRegistererWith so that EVERY metric
-	// registered through labeledReg automatically carries the required labels:
-	//   domain="notifications"   — Tier 1 required
-	//   service="api"           — Tier 1, 2 required
-	//   environment=<env>       — Tier 1, 2 required
-	//
-	// Tier 1 (platform_http_*, platform_outbox_pending_events):
-	//   auto-registered by platform-gincommon/v2 ObservabilityMiddlewares.
-	//   NOTE: Tier 1 labels require gincommon to be initialised with the labeled
-	//   registerer; until gincommon exposes a SetRegisterer API, Tier 1 metrics
-	//   are served from the base registerer and may lack domain/service/environment.
-	//   Track in platform team backlog (observability-platform#42).
-	//
-	// Tier 2 (notifications_deliveries_total, notifications_rls_violations_total):
-	//   registered by notification-common/pkg/notifmetrics via labeledReg.
-	//
-	// Tier 3 (notification_api_*):
-	//   registered here via labeledReg.
+	// Tracing with the same identity as metrics and logs (§11.3).
+	shutdownTracing, err := gincommon.InitTracingWithConfig(gincommon.TracingConfig{
+		ServiceName:  ginCfg.ServiceName,
+		BuildVersion: ginCfg.BuildVersion,
+		Domain:       ginCfg.Domain,
+		Environment:  ginCfg.Environment,
+		Logger:       log,
+	})
+	if err != nil {
+		log.Error("init tracing", map[string]any{"error": err.Error()})
+		return 1
+	}
+	defer shutdownTracing()
+
+	// Metrics registry — prime gincommon before any pool so platform pool
+	// gauges register on gincommon's registerer (§11.2, Observability Standard).
+	_ = gincommon.ObservabilityMiddlewares(ginCfg)
 	labeledReg := metrics.LabeledRegisterer(gincommon.MetricsRegisterer(), cfg.Environment)
 	metrics.Init(labeledReg)
 	if _, err := notifmetrics.RegisterWithGincommon(); err != nil {
-		log.Error("notifmetrics registration failed", map[string]interface{}{"error": err.Error()})
-		os.Exit(1)
+		log.Error("notifmetrics registration failed", map[string]any{"error": err.Error()})
+		return 1
 	}
 
-	// --- Database pool -----------------------------------------------------
-	pool, err := pgcommon.NewPool(ctx, pgcommon.Config{
+	// App pool: notification_api role, RLS enforced, GUCSetFromContext injects
+	// app.tenant_id on every connection checkout (§4.1, RLS-1).
+	pool, err := pgcommon.NewPool(context.Background(), pgcommon.Config{
 		DSN:         cfg.DBURL,
 		GUCProvider: pgcommon.GUCSetFromContext,
 	})
 	if err != nil {
-		log.Error("db pool init failed", map[string]interface{}{"error": err.Error()})
-		os.Exit(1)
+		log.Error("connect database", map[string]any{"error": err.Error()})
+		return 1
 	}
-	defer pool.Close()
+	closer := newPoolCloser(log)
+	defer closer.closeWithin(poolDrainTimeout)
+	closer.add("app", pool)
 
-	// --- Schema version gate (§4.5) ----------------------------------------
-	if err := schema.Check(ctx, pool); err != nil {
-		log.Error("schema version gate failed", map[string]interface{}{"error": err.Error()})
-		os.Exit(1)
+	// Schema version gate: refuse to start if the applied migration version is
+	// below the minimum compiled into the binary (§4.5). The Helm pre-upgrade
+	// migrate hook (notification-migrate image from notification-common) keeps
+	// the schema current before replicas roll.
+	if err := schema.Check(context.Background(), pool); err != nil {
+		log.Error("schema version gate", map[string]any{"error": err.Error()})
+		return 1
 	}
 
-	// --- Valkey ------------------------------------------------------------
+	// Valkey (Redis-compatible) for the unread-count cache (§6, U-3).
 	rdb := redis.NewClient(&redis.Options{
 		Addr:     cfg.ValkeyAddr,
 		Password: cfg.ValkeyPassword,
@@ -106,172 +128,109 @@ func main() {
 	defer func() { _ = rdb.Close() }()
 	unreadStore := valkey.NewUnreadStore(rdb)
 
-	// --- Adapters ----------------------------------------------------------
-	bao, err := openbao.New(cfg.OpenBaoAddr, cfg.OpenBaoToken)
+	// External adapters (OpenBao, User Profile, Teams JWT, addr hasher, Audit Log, SES).
+	ad, err := buildAdapters(cfg)
 	if err != nil {
-		log.Error("openbao client init failed", map[string]interface{}{"error": err.Error()})
-		os.Exit(1)
+		log.Error("build adapters", map[string]any{"error": err.Error()})
+		return 1
 	}
 
-	upClient := userprofile.New(cfg.UserProfileBaseURL)
-	teamsValidator := botframework.NewValidator(cfg.TeamsBotAppID)
-	rawHasher, err := addr.NewHasher([]byte(cfg.AddrHMACKey))
-	if err != nil {
-		log.Error("addr hasher init failed", map[string]interface{}{"error": err.Error()})
-		os.Exit(1)
-	}
-	// addrHasherWrapper adapts addr.Hasher (Email returns []byte, error) to the
-	// handler.addrHasher interface (Email returns []byte, panic-free).
-	hasher := &addrHasherWrapper{h: rawHasher}
-	auditClient := auditlog.New(cfg.AuditLogBaseURL)
+	// Services and handlers (wiring.go).
+	svcs := buildServices(cfg, pool, rdb, unreadStore, ad)
+	h := buildHandlers(svcs, ad, pool)
 
-	// SES suppression-list client (best-effort, O-3 DELETE).
-	// TODO: replace ses.NoopDeleter{} with a real AWS SES v2 client once
-	// github.com/aws/aws-sdk-go-v2/service/sesv2 is added to go.mod.
-	// See internal/adapter/ses/client.go for the interface and wiring instructions.
-	sesDeleter := ses.Deleter(ses.NoopDeleter{})
-
-	// --- Catalog function (notification-common/pkg/catalog) ----------------
-	catalogFn := func(locale string) []map[string]any {
-		entries := catalog.PublicCatalog(locale)
-		result := make([]map[string]any, len(entries))
-		for i, e := range entries {
-			result[i] = map[string]any{
-				"code":             e.Code,
-				"category":         e.Category,
-				"urgency":          e.Urgency,
-				"mandatory":        e.Mandatory,
-				"default_channels": e.DefaultChannels,
-				"label":            e.Label,
-				"description":      e.Description,
-			}
-		}
-		return result
-	}
-
-	// Operator preview function.
-	// TODO: replace with render.Renderer.RenderSample from notification-common/pkg/render
-	// once the render package is available. The stub returns the input params until then.
-	previewFn := func(typeCode, channel, locale string) (map[string]any, error) {
-		return map[string]any{"type_code": typeCode, "channel": channel, "locale": locale}, nil
-	}
-
-	// --- Outbox (platform-events/v2) ----------------------------------------
-	// OutboxRepo implements peoutbox.Enqueuer from platform-events/v2.
-	// It is passed to NewInboxService and NewSystemSendService so that all
-	// outbox writes (NotificationRead, NotificationCreated) go through
-	// notification-common/pkg/store.EnqueueEvent — no raw SQL (§3.1, §7.3).
-	outboxRepo := &repo.OutboxRepo{}
-
-	// --- Services ----------------------------------------------------------
-	// systemSendSvc must be created before slack/teams services (they inject it for I-1).
-	systemSendSvc := service.NewSystemSendService(pool, unreadStore, outboxRepo)
-
-	slackSvc := service.NewSlackService(pool, rdb, service.SlackConfig{
-		ClientID:      cfg.SlackClientID,
-		ClientSecret:  cfg.SlackClientSecret,
-		SigningSecret: cfg.SlackSigningSecret,
-		StateSecret:   cfg.SlackStateSecret,
-		RedirectURI:   "https://api.bcbpsolutions.com/integrations/slack/callback",
-		AppBaseURL:    cfg.AppBaseURL,
-	}, bao, systemSendSvc)
-
-	teamsSvc := service.NewTeamsService(pool, rdb, service.TeamsConfig{
-		BotAppID:    cfg.TeamsBotAppID,
-		StateSecret: cfg.SlackStateSecret,
-		RedirectURI: "https://api.bcbpsolutions.com/integrations/teams/callback",
-		AppBaseURL:  cfg.AppBaseURL,
-	}, systemSendSvc)
-
-	inboxSvc := service.NewInboxService(pool, unreadStore, outboxRepo)
-
-	// --- Gin router config -------------------------------------------------
-	gincfg := gincommon.Config{
-		Logger:      log,
-		ServiceName: "notification-api",
-		Domain:      "notifications",
-		Environment: cfg.Environment,
-	}
-
-	// --- Handlers ----------------------------------------------------------
-	h := routes.Handlers{
-		Inbox:          handler.NewInboxHandler(inboxSvc),
-		PushDevice:     handler.NewPushDeviceHandler(pool),
-		Channels:       handler.NewChannelsHandler(pool, upClient, hasher),
-		ChatLinks:      handler.NewChatLinksHandler(pool),
-		Catalog:        handler.NewCatalogHandler(catalogFn),
-		Settings:       handler.NewSettingsHandler(pool, auditClient),
-		Slack:          handler.NewSlackHandler(pool, slackSvc),
-		Teams:          handler.NewTeamsHandler(pool, teamsSvc),
-		DeliveryStatus: handler.NewDeliveryStatusHandler(pool, hasher, upClient),
-		SlackCallback:  handler.NewSlackCallbackHandler(slackSvc),
-		TeamsCallback:  handler.NewTeamsCallbackHandler(teamsValidator, pool),
-		Operator:       handler.NewOperatorHandler(pool, hasher, auditClient, previewFn, sesDeleter),
-		SystemSend:     handler.NewSystemSendHandler(systemSendSvc),
-	}
-
-	// --- Gin router -------------------------------------------------------
-	// ObservabilityMiddlewares already includes panic recovery, request tracing,
-	// metrics, and structured logging. Do NOT add gin.Recovery() here (§11.3).
-	gin.SetMode(gin.ReleaseMode)
+	lc := newLifecycle()
 	r := gin.New()
-	routes.Register(r, h, routes.Config{GincommonConfig: gincfg})
+	routes.Register(r, h, routes.Config{GincommonConfig: ginCfg})
 
-	// --- Prometheus metrics endpoint (§11.2) --------------------------------
-	// gincommon.MetricsHandler() serves the metrics registered on
-	// gincommon.MetricsRegisterer() — includes Tier 1, Tier 2, and Tier 3.
-	go func() {
-		metricsAddr := fmt.Sprintf(":%d", cfg.MetricsPort)
-		metricsRouter := gin.New()
-		metricsRouter.GET("/metrics", gin.WrapH(gincommon.MetricsHandler()))
-		if err := http.ListenAndServe(metricsAddr, metricsRouter); err != nil {
-			log.Error("metrics server stopped", map[string]interface{}{"error": err.Error()})
+	// Health probes (§13.1). /readyz fails while draining and when the DB is
+	// unhealthy; /healthz is always up (notification-api has no background
+	// loops — those live in notification-router and notification-jobs).
+	readyz := lc.readiness()
+	livez := lc.liveness()
+	r.GET("/readyz", func(c *gin.Context) {
+		if err := readyz.Ping(c.Request.Context()); err != nil {
+			c.JSON(http.StatusServiceUnavailable, gin.H{"status": "not ready", "error": err.Error()})
+			return
 		}
-	}()
+		if hs := pool.Health(c.Request.Context()); !hs.Healthy {
+			c.JSON(http.StatusServiceUnavailable, gin.H{"status": "not ready", "error": "database not healthy"})
+			return
+		}
+		c.JSON(http.StatusOK, gin.H{"status": "ok"})
+	})
+	r.GET("/healthz", func(c *gin.Context) {
+		if err := livez.Ping(c.Request.Context()); err != nil {
+			c.JSON(http.StatusServiceUnavailable, gin.H{"status": "unhealthy", "error": err.Error()})
+			return
+		}
+		c.JSON(http.StatusOK, gin.H{"status": "ok"})
+	})
 
-	// --- HTTP server -------------------------------------------------------
+	// API server on PORT; metrics on METRICS_PORT — separate listener so a
+	// NetworkPolicy can admit the monitoring namespace without exposing the API
+	// (§10.2, §13.1).
 	srv := &http.Server{
-		Addr:         fmt.Sprintf(":%d", cfg.Port),
-		Handler:      r,
-		ReadTimeout:  30 * time.Second,
-		WriteTimeout: 30 * time.Second,
-		IdleTimeout:  60 * time.Second,
+		Addr:              ":" + strconv.Itoa(cfg.Port),
+		Handler:           r,
+		ReadHeaderTimeout: 5 * time.Second,
+		ReadTimeout:       15 * time.Second,
+		WriteTimeout:      requestTimeout + 5*time.Second,
+		IdleTimeout:       60 * time.Second,
+	}
+	metricsMux := http.NewServeMux()
+	metricsMux.Handle("/metrics", gincommon.MetricsHandler())
+	metricsSrv := &http.Server{
+		Addr:              ":" + strconv.Itoa(cfg.MetricsPort),
+		Handler:           metricsMux,
+		ReadHeaderTimeout: 5 * time.Second,
+		ReadTimeout:       10 * time.Second,
+		WriteTimeout:      30 * time.Second, // above Prometheus' 10 s scrape timeout
+		IdleTimeout:       60 * time.Second,
 	}
 
-	go func() {
-		log.Info("notification-api listening", map[string]interface{}{"port": cfg.Port})
-		if err := srv.ListenAndServe(); err != nil && err != http.ErrServerClosed {
-			log.Error("server error", map[string]interface{}{"error": err.Error()})
-			os.Exit(1)
-		}
-	}()
-
-	// --- Graceful shutdown -------------------------------------------------
 	quit := make(chan os.Signal, 1)
 	signal.Notify(quit, syscall.SIGINT, syscall.SIGTERM)
-	<-quit
 
-	log.Info("shutting down notification-api", nil)
-	shutCtx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
-	defer cancel()
-	if err := srv.Shutdown(shutCtx); err != nil {
-		log.Error("shutdown error", map[string]interface{}{"error": err.Error()})
-		os.Exit(1)
+	log.Info("service starting", map[string]any{
+		"service": ginCfg.ServiceName, "version": ginCfg.BuildVersion, "env": cfg.Environment,
+		"addr": srv.Addr, "metrics_addr": metricsSrv.Addr,
+	})
+
+	serveErr := make(chan error, 2)
+	for _, s := range []*http.Server{srv, metricsSrv} {
+		go func() {
+			if err := s.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
+				serveErr <- fmt.Errorf("%s: %w", s.Addr, err)
+			}
+		}()
 	}
-	log.Info("notification-api shutdown complete", nil)
-}
 
-// addrHasherWrapper adapts addr.Hasher (whose Email method returns ([]byte, error))
-// to the handler.addrHasher interface (Email returns []byte). Hash errors are
-// treated as an empty 32-byte slice — the suppression lookup will simply miss.
-type addrHasherWrapper struct {
-	h *addr.Hasher
-}
-
-func (w *addrHasherWrapper) Email(address string) []byte {
-	hash, err := w.h.Email(address)
-	if err != nil {
-		return make([]byte, 32)
+	exit := 0
+	select {
+	case <-quit:
+		log.Info("shutdown signal received; draining", nil)
+	case err := <-serveErr:
+		log.Error("listener failed", map[string]any{"error": err.Error()})
+		exit = 1
 	}
-	return hash
+
+	// Readiness off → drain delay → API drain → pool drain → metrics drain;
+	// then (deferred) Valkey, pool closer, tracer, logger flush.
+	shutdownHTTP := func(s *http.Server, timeout time.Duration) shutdownStep {
+		return func(ctx context.Context) {
+			hctx, cancel := context.WithTimeout(ctx, timeout)
+			defer cancel()
+			if err := s.Shutdown(hctx); err != nil {
+				log.Error("http shutdown", map[string]any{"addr": s.Addr, "error": err.Error()})
+			}
+		}
+	}
+	gracefulStop(lc, shutdownDrainDelay, log, shutdownPlan{
+		api:     shutdownHTTP(srv, httpDrainTimeout),
+		pools:   closer.close,
+		metrics: shutdownHTTP(metricsSrv, metricsDrainTimeout),
+	})
+	log.Info("shutdown complete", map[string]any{"exit": exit})
+	return exit
 }

@@ -62,10 +62,18 @@ func setupTestDB(t testing.TB) (*pgcommon.Pool, *pgxpool.Pool) {
 			tcpostgres.WithDatabase(testDBName),
 			tcpostgres.WithUsername("postgres"),
 			tcpostgres.WithPassword("testpassword"),
+			// Wait for BOTH the log message AND the port to be accepting
+			// connections. The log-only strategy occasionally reports ready
+			// before Docker finishes binding the host port, causing a
+			// "connection refused" on the first pool connection attempt.
 			testcontainers.WithWaitStrategy(
-				wait.ForLog("database system is ready to accept connections").
-					WithOccurrence(2).
-					WithStartupTimeout(60*time.Second),
+				wait.ForAll(
+					wait.ForLog("database system is ready to accept connections").
+						WithOccurrence(2).
+						WithStartupTimeout(60*time.Second),
+					wait.ForListeningPort("5432/tcp").
+						WithStartupTimeout(60*time.Second),
+				),
 			),
 		)
 		if err == nil {

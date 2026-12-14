@@ -133,12 +133,9 @@ func TestSlackService_HandleCallback_CreatesIntegration(t *testing.T) {
 	}))
 	defer mockSlack.Close()
 
-	// Override the Slack token URL for this test
-	oldURL := service.SlackTokenURL
-	service.SlackTokenURL = mockSlack.URL + "/api/oauth.v2.access"
-	defer func() { service.SlackTokenURL = oldURL }()
-
+	// TokenURL points to the mock server instead of the real Slack API.
 	cfg := service.SlackConfig{
+		TokenURL:      mockSlack.URL + "/api/oauth.v2.access",
 		ClientID:      "cid",
 		ClientSecret:  "csec",
 		StateSecret:   "test-state-secret-must-be-32-bytes!",
@@ -256,9 +253,7 @@ func TestSlackService_slackAuthRevoke_WithMockServer(t *testing.T) {
 	defer mockSlack.Close()
 
 	// Override the Slack revoke URL for this test
-	oldURL := service.SlackRevokeURL
-	service.SlackRevokeURL = mockSlack.URL + "/api/auth.revoke"
-	defer func() { service.SlackRevokeURL = oldURL }()
+	// RevokeURL is now in SlackConfig (no global mutation needed)
 
 	appPool, _ := setupTestDB(t)
 	mr, err := miniredis.Run()
@@ -273,6 +268,7 @@ func TestSlackService_slackAuthRevoke_WithMockServer(t *testing.T) {
 		SigningSecret: "test-signing-secret-must-be-32-bytes-long!!",
 		StateSecret:   "test-state-secret-must-be-32-bytes!",
 		AppBaseURL:    "https://app.example.com",
+		RevokeURL:     mockSlack.URL + "/api/auth.revoke",
 	}
 	svc := service.NewSlackService(repo.NewTxRunner(appPool), &repo.ChatRepo{}, rdb, cfg, &noopOpenBao{}, sysSvc)
 

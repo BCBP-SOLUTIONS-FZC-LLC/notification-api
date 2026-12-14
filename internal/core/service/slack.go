@@ -33,17 +33,11 @@ const (
 	slackOAuthURL       = "https://slack.com/oauth/v2/authorize"
 )
 
-// SlackRevokeURL is the Slack bot token revoke endpoint. Exported as a var so
-// integration tests can override it with a mock HTTP server.
-var SlackRevokeURL = "https://slack.com/api/auth.revoke"
-
 const (
-	slackScopes = "chat:write im:write users:read users:read.email channels:read groups:read"
+	slackScopes           = "chat:write im:write users:read users:read.email channels:read groups:read"
+	defaultSlackTokenURL  = "https://slack.com/api/oauth.v2.access"
+	defaultSlackRevokeURL = "https://slack.com/api/auth.revoke"
 )
-
-// SlackTokenURL is the Slack OAuth token exchange endpoint. Exported as a var
-// so integration tests can override it with a mock HTTP server.
-var SlackTokenURL = "https://slack.com/api/oauth.v2.access" // nolint:gochecknoglobals
 
 // SlackService manages the Slack OAuth install flow, token storage in OpenBao,
 // and revocation handling.
@@ -56,7 +50,7 @@ type SlackService struct {
 	systemSvc port.SystemSendService // for I-1 trigger on revocation
 }
 
-// SlackConfig holds Slack-specific credentials.
+// SlackConfig holds Slack-specific credentials and endpoint overrides.
 type SlackConfig struct {
 	ClientID      string
 	ClientSecret  string
@@ -64,6 +58,24 @@ type SlackConfig struct {
 	StateSecret   string
 	RedirectURI   string
 	AppBaseURL    string
+	// TokenURL and RevokeURL override the default Slack API endpoints.
+	// Set in tests to point at a mock HTTP server; leave empty in production.
+	TokenURL  string // defaults to https://slack.com/api/oauth.v2.access
+	RevokeURL string // defaults to https://slack.com/api/auth.revoke
+}
+
+func (c SlackConfig) tokenURL() string {
+	if c.TokenURL != "" {
+		return c.TokenURL
+	}
+	return defaultSlackTokenURL
+}
+
+func (c SlackConfig) revokeURL() string {
+	if c.RevokeURL != "" {
+		return c.RevokeURL
+	}
+	return defaultSlackRevokeURL
 }
 
 // NewSlackService wires up a SlackService.
@@ -136,7 +148,7 @@ func (s *SlackService) HandleCallback(ctx context.Context, state, code string) (
 	installerID, _ := uuid.Parse(installerUserID)
 
 	// 2. Exchange code for a bot token.
-	resp, err := slackOAuthAccess(s.cfg.ClientID, s.cfg.ClientSecret, code, s.cfg.RedirectURI)
+	resp, err := slackOAuthAccess(s.cfg.ClientID, s.cfg.ClientSecret, code, s.cfg.RedirectURI, s.cfg.tokenURL())
 	if err != nil {
 		return "", fmt.Errorf("slack_oauth_failed: %w", err)
 	}
@@ -198,7 +210,7 @@ func (s *SlackService) Revoke(ctx context.Context, tenantID, adminUserID string)
 	if ci.SecretPath != nil {
 		if secret, err := s.openBao.ReadSecret(ctx, *ci.SecretPath); err == nil && secret != nil {
 			if token, ok := secret["bot_token"].(string); ok && token != "" {
-				if err := slackAuthRevoke(token); err != nil {
+				if err := slackAuthRevoke(token, s.cfg.revokeURL()); err != nil {
 					logger.FromContext(ctx).Warn("Slack auth.revoke failed",
 						map[string]interface{}{"error": err.Error()})
 				}
@@ -321,13 +333,13 @@ func (s *SlackService) mintStateToken(tenantID, userID string) (string, error) {
 	return base64.RawURLEncoding.EncodeToString(raw), nil
 }
 
-// slackOAuthAccess calls POST https://slack.com/api/oauth.v2.access.
-func slackOAuthAccess(clientID, clientSecret, code, redirectURI string) (*slackAccessResponse, error) {
+// slackOAuthAccess calls the Slack OAuth token exchange endpoint.
+func slackOAuthAccess(clientID, clientSecret, code, redirectURI, tokenURL string) (*slackAccessResponse, error) {
 	form := url.Values{}
 	form.Set("code", code)
 	form.Set("redirect_uri", redirectURI)
 
-	req, _ := http.NewRequest(http.MethodPost, SlackTokenURL, bytes.NewBufferString(form.Encode()))
+	req, _ := http.NewRequest(http.MethodPost, tokenURL, bytes.NewBufferString(form.Encode()))
 	req.SetBasicAuth(clientID, clientSecret)
 	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 
@@ -349,10 +361,10 @@ func slackOAuthAccess(clientID, clientSecret, code, redirectURI string) (*slackA
 }
 
 // slackAuthRevoke revokes a bot token at Slack (best-effort, used by T-7).
-func slackAuthRevoke(token string) error {
+func slackAuthRevoke(token, revokeURL string) error {
 	form := url.Values{}
 	form.Set("token", token)
-	req, err := http.NewRequest(http.MethodPost, SlackRevokeURL, strings.NewReader(form.Encode()))
+	req, err := http.NewRequest(http.MethodPost, revokeURL, strings.NewReader(form.Encode()))
 	if err != nil {
 		return err
 	}

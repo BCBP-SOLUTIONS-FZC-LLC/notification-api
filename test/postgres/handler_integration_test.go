@@ -777,11 +777,10 @@ func TestHTTP_SlackCallback_OAuthFlow_Creates302(t *testing.T) {
 		_, _ = fmt.Fprintf(w, `{"ok":true,"access_token":"xoxb-test","team":{"id":"T999","name":"TestWS"}}`)
 	}))
 	defer mockSlack.Close()
-	oldURL := service.SlackTokenURL
-	service.SlackTokenURL = mockSlack.URL + "/api/oauth.v2.access"
-	defer func() { service.SlackTokenURL = oldURL }()
+	// TokenURL is now in SlackConfig (no global mutation needed)
 
 	slackSvc := service.NewSlackService(repo.NewTxRunner(appPool), &repo.ChatRepo{}, rdb, service.SlackConfig{
+		TokenURL:      mockSlack.URL + "/api/oauth.v2.access",
 		ClientID:      "cid",
 		ClientSecret:  "csec",
 		SigningSecret: "test-signing-secret-must-be-32-bytes-long!!",
@@ -1845,9 +1844,9 @@ func TestHTTP_SlackCallback_AlreadyInstalled_Returns409(t *testing.T) {
 		})
 	}))
 	defer mockSlack.Close()
-	service.SlackTokenURL = mockSlack.URL
 
 	slackSvc := service.NewSlackService(repo.NewTxRunner(appPool), &repo.ChatRepo{}, rdb, service.SlackConfig{
+		TokenURL:      mockSlack.URL + "/api/oauth.v2.access",
 		SigningSecret: "test-signing-secret-must-be-32-bytes-long!!",
 	}, &noopOpenBao{}, sysSvc)
 	teamsSvc := service.NewTeamsService(repo.NewTxRunner(appPool), &repo.ChatRepo{}, rdb, service.TeamsConfig{}, sysSvc)

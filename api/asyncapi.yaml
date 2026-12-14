@@ -1,0 +1,299 @@
+asyncapi: 3.0.0
+
+info:
+  title: Notification API Events
+  version: "1.0.0"
+  description: |
+    Events produced by notification-api via the platform-events/v2 ordered outbox
+    (LLD §7). Both events are written to outbox_events within the same transaction
+    as the business DB mutation (OB-1) and relayed by notification-router to the
+    notification-events SNS topic.
+
+    Topic                  Produced events
+    ──────────────────────────────────────────────────────────────────────
+    notification-events    NotificationRead, NotificationCreated
+
+    Wire format: the SNS message body is the platform-events/v2 CloudEvents JSON
+    envelope. No Glue framing — notification events are not registered in the
+    Glue schema registry.
+
+    Ordering: outbox rows for one tenant are relayed by notification-router in
+    commit order (platform-events/v2 ordered outbox, partition key: tenant_id).
+
+    notification-api has no SQS consumer. All inbound domain event processing
+    belongs to notification-router.
+
+servers:
+  notificationEventsTopic:
+    host: sns.ap-south-1.amazonaws.com
+    protocol: sns
+    description: SNS topic notification-events (Notification IaC).
+
+channels:
+  notificationEvents:
+    address: notification-events
+    servers:
+      - $ref: '#/servers/notificationEventsTopic'
+    description: |
+      Consumers:
+        notification-wsg-q   Workflow Stream Gateway   NotificationRead
+        notification-rtr-q   notification-router       NotificationCreated
+    messages:
+      NotificationRead:
+        $ref: '#/components/messages/NotificationRead'
+      NotificationCreated:
+        $ref: '#/components/messages/NotificationCreated'
+
+operations:
+  publishNotificationRead:
+    action: send
+    channel:
+      $ref: '#/channels/notificationEvents'
+    summary: |
+      Written to outbox_events by inbox.go when a user marks one or all
+      notifications read (U-4, U-5); relayed to notification-events by
+      notification-router. Consumed by the Workflow Stream Gateway to push a
+      real-time unread-count update to the user's browser tabs and devices.
+    messages:
+      - $ref: '#/channels/notificationEvents/messages/NotificationRead'
+
+  publishNotificationCreated:
+    action: send
+    channel:
+      $ref: '#/channels/notificationEvents'
+    summary: |
+      Written to outbox_events by systemsend.go on the I-1 system-send path
+      (notification-jobs → notification-api); relayed to notification-events by
+      notification-router, which routes the notification to its delivery channels.
+      This is the only NotificationCreated producer in notification-api — all other
+      inbox writes are made by notification-router directly (LLD §2.2).
+    messages:
+      - $ref: '#/channels/notificationEvents/messages/NotificationCreated'
+
+components:
+  tags:
+    published:
+      name: published
+      description: notification-api is the producer, via platform-events/v2 outbox.
+
+  messages:
+    NotificationRead:
+      name: NotificationRead
+      x-lifecycle:
+        status: active
+      x-owner:
+        team: notification
+      title: Notification Read
+      summary: |
+        One or more notifications were marked read by their recipient.
+        Either notif_ids (U-4: mark-one-read) or all_before (U-5: mark-all-read)
+        is set — never both (LLD §8.2).
+      tags:
+        - $ref: '#/components/tags/published'
+      contentType: application/json
+      payload:
+        $ref: '#/components/schemas/NotificationReadEnvelope'
+
+    NotificationCreated:
+      name: NotificationCreated
+      x-lifecycle:
+        status: active
+      x-owner:
+        team: notification
+      title: Notification Created
+      summary: |
+        A system-send notification was written to the inbox by notification-api
+        (I-1 path; type_code = tenant.integration_broken at MVP). notification-router
+        consumes this event and routes the notification to the recipient's registered
+        channels based on their preferences (LLD §7.3).
+      tags:
+        - $ref: '#/components/tags/published'
+      contentType: application/json
+      payload:
+        $ref: '#/components/schemas/NotificationCreatedEnvelope'
+
+  schemas:
+    # ── Envelope (platform-events/v2; LLD §7.3) ────────────────────────────
+    EventEnvelopeBase:
+      type: object
+      required: [id, type, specversion, source, subject, tenant_id, time, data]
+      properties:
+        id:
+          type: string
+          format: uuid
+          description: UUID v7; consumer dedup key.
+        type:
+          type: string
+          description: CloudEvents type string; set by notification-common/pkg/notifevents constructors.
+        specversion:
+          type: string
+          const: "1.0"
+        source:
+          type: string
+          const: notification-api
+        subject:
+          type: string
+          format: uuid
+          description: user_id of the notification recipient.
+        tenant_id:
+          type: string
+          format: uuid
+        time:
+          type: string
+          format: date-time
+          description: Commit time of the outbox row (notification-api's clock at commit).
+        trace_id:
+          type: string
+        correlation_id:
+          type: string
+        data: {}
+
+    NotificationReadEnvelope:
+      allOf:
+        - $ref: '#/components/schemas/EventEnvelopeBase'
+        - type: object
+          properties:
+            data:
+              $ref: '#/components/schemas/NotificationReadPayload'
+
+    NotificationCreatedEnvelope:
+      allOf:
+        - $ref: '#/components/schemas/EventEnvelopeBase'
+        - type: object
+          properties:
+            data:
+              $ref: '#/components/schemas/NotificationCreatedPayload'
+
+    # ── Produced payloads (notification-common/pkg/notifevents) ────────────
+    NotificationReadPayload:
+      type: object
+      additionalProperties: true
+      required: [tenant_id, user_id]
+      description: |
+        Exactly one of notif_ids or all_before is populated.
+          notif_ids  — set by U-4 (mark-one-read): one or more notification IDs.
+          all_before — set by U-5 (mark-all-read): all unread notifications before
+                       this instant are considered read by the Workflow Stream Gateway.
+      properties:
+        tenant_id:
+          type: string
+          format: uuid
+        user_id:
+          type: string
+          format: uuid
+        notif_ids:
+          type: array
+          items:
+            type: string
+            format: uuid
+          description: Set by U-4. Empty array when all_before is used.
+        all_before:
+          type: [string, 'null']
+          format: date-time
+          description: Set by U-5 (mark-all-read). null when notif_ids is used.
+
+    NotificationCreatedPayload:
+      type: object
+      additionalProperties: true
+      required:
+        - id
+        - tenant_id
+        - user_id
+        - type_code
+        - urgency
+        - source_event_id
+        - collapse_key
+        - title
+        - body
+        - deep_link
+        - created_at
+      description: |
+        Mirrors the notifications table row (LLD §4.3.1). notification-router uses
+        this payload to create delivery rows and dispatch to the recipient's registered
+        channels (push, Slack, Teams, email) based on their preferences.
+      properties:
+        id:
+          type: string
+          format: uuid
+          description: |
+            UUIDv5(source_event_id, user_id, type_code) — deterministic; idempotent
+            across retries. Never generated randomly (LLD NT-1).
+        tenant_id:
+          type: string
+          format: uuid
+        user_id:
+          type: string
+          format: uuid
+          description: Recipient IAM subject UUID.
+        type_code:
+          type: string
+          description: |
+            Catalog type code, e.g. tenant.integration_broken. Must have
+            system_send:true in notification-common/pkg/catalog at MVP.
+        urgency:
+          type: string
+          enum: [normal, high, critical]
+        source_event_id:
+          type: string
+          format: uuid
+          description: |
+            The domain event that triggered this notification. For system-send,
+            derived deterministically from type_code + tenant_id.
+        collapse_key:
+          type: string
+          description: Type-defined collapse key (HLD §6.2). Equals type_code at MVP.
+        collapse_count:
+          type: integer
+          minimum: 1
+          default: 1
+        title:
+          type: string
+        body:
+          type: string
+        deep_link:
+          type: string
+          description: Built by notification-common/pkg/links.
+        subject_ref:
+          type: object
+          additionalProperties: false
+          description: |
+            Up to 11 optional keys (LLD §4.2). Unknown keys are rejected at
+            construction time by domain.SubjectRef.Validate().
+          properties:
+            tender_id:
+              type: string
+              format: uuid
+            workflow_instance_id:
+              type: string
+              format: uuid
+            task_id:
+              type: string
+              format: uuid
+            artefact_id:
+              type: string
+              format: uuid
+            artefact_version_id:
+              type: string
+              format: uuid
+            generation_id:
+              type: string
+              format: uuid
+            delegation_id:
+              type: string
+              format: uuid
+            resource:
+              type: string
+            period_end:
+              type: string
+              format: date-time
+            provider:
+              type: string
+            export_id:
+              type: string
+              format: uuid
+        created_at:
+          type: string
+          format: date-time
+          description: |
+            The source event's CloudEvents time — not the DB insert time. The
+            partition key — must be included in every WHERE clause (LLD NT-2).

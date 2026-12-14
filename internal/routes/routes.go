@@ -1,6 +1,7 @@
 package routes
 
 import (
+	apicontract "github.com/BCBP-SOLUTIONS-FZC-LLC/notification-api/api"
 	"github.com/BCBP-SOLUTIONS-FZC-LLC/notification-api/internal/handler"
 	"github.com/BCBP-SOLUTIONS-FZC-LLC/notification-api/internal/middleware"
 	gincommon "github.com/BCBP-SOLUTIONS-FZC-LLC/platform-gincommon/v2/pkg/gincommon"
@@ -170,6 +171,11 @@ func Register(r *gin.Engine, h Handlers, cfg Config) {
 	{
 		internal.POST("/notifications/system", h.SystemSend.Send) // I-1
 	}
+
+	// AsyncAPI event contract — served unauthenticated for tooling and consumers.
+	r.GET("/asyncapi.yaml", func(c *gin.Context) {
+		c.Data(200, "application/yaml; charset=utf-8", apicontract.AsyncAPI)
+	})
 }
 
 // requireJSONContentType returns a middleware that rejects requests without

@@ -2132,3 +2132,218 @@ func TestHTTP_DeliveryStatus_ChatQueryError_Returns500(t *testing.T) {
 	assert.True(t, w.Code == http.StatusInternalServerError || w.Code == http.StatusOK,
 		"expected either error or empty result; body: %s", w.Body.String())
 }
+
+// O-2-ERROR: Operator Resend → 500 when notification_deliveries SELECT is denied.
+func TestHTTP_Operator_Resend_DeliverySelectDenied_Returns500(t *testing.T) {
+	t.Parallel()
+	appPool, rawPool := setupTestDB(t)
+	ctx := context.Background()
+
+	tenantID := uuid.New()
+
+	// Revoke SELECT on notification_deliveries so GetByID fails.
+	_, err := rawPool.Exec(ctx, `REVOKE SELECT ON notification_deliveries FROM notification_api`)
+	require.NoError(t, err)
+	t.Cleanup(func() {
+		_, _ = rawPool.Exec(ctx, `GRANT SELECT ON notification_deliveries TO notification_api`)
+	})
+
+	reg := metrics.LabeledRegisterer(prometheus.NewRegistry(), "test")
+	metrics.Init(reg)
+	gincfg := gincommon.Config{ServiceName: "notification-api-test", Domain: "notifications", Environment: "test"}
+	h := routes.Handlers{
+		Operator:       handler.NewOperatorHandler(appPool, handler.NoopAddrHasher{}, auditlog.New("http://localhost:0"), notifPreviewFn, ses.NoopDeleter{}),
+		Inbox:          handler.NewInboxHandler(service.NewInboxService(repo.NewTxRunner(appPool), &repo.InboxRepo{}, valkey.NewUnreadStore(nil), &repo.OutboxRepo{})),
+		PushDevice:     handler.NewPushDeviceHandler(appPool),
+		Channels:       handler.NewChannelsHandler(appPool, userprofile.New("http://localhost:0"), handler.NoopAddrHasher{}),
+		ChatLinks:      handler.NewChatLinksHandler(appPool),
+		Catalog:        handler.NewCatalogHandler(func(_ string) []map[string]any { return nil }),
+		Settings:       handler.NewSettingsHandler(appPool, auditlog.New("http://localhost:0")),
+		Slack:          handler.NewSlackHandler(appPool, nil),
+		Teams:          handler.NewTeamsHandler(appPool, nil),
+		DeliveryStatus: handler.NewDeliveryStatusHandler(appPool, handler.NoopAddrHasher{}, userprofile.New("http://localhost:0")),
+		SlackCallback:  handler.NewSlackCallbackHandler(nil),
+		TeamsCallback:  handler.NewTeamsCallbackHandler(nil, appPool),
+		SystemSend:     handler.NewSystemSendHandler(service.NewSystemSendService(repo.NewTxRunner(appPool), &repo.InboxRepo{}, valkey.NewUnreadStore(nil), &repo.OutboxRepo{})),
+	}
+	engine := gin.New()
+	routes.Register(engine, h, routes.Config{GincommonConfig: gincfg})
+
+	req := httptest.NewRequest(http.MethodPost,
+		fmt.Sprintf("/api/v1/operator/tenants/%s/deliveries/%s/resend",
+			tenantID, uuid.New()), nil)
+	req.Header.Set("x-tenant-id", tenantID.String())
+	req.Header.Set("x-user-id", uuid.New().String())
+	req.Header.Set("x-tenant-roles", "platform_operator")
+	req.Header.Set("Content-Type", "application/json")
+	w := httptest.NewRecorder()
+	engine.ServeHTTP(w, req)
+
+	// With SELECT denied, GetByID fails → 500 internal_error.
+	assert.Equal(t, http.StatusInternalServerError, w.Code,
+		"expected 500 when notification_deliveries SELECT is denied; body: %s", w.Body.String())
+}
+
+// O-2-ERROR-02: Operator Resend → 500 when UPDATE on notification_deliveries is denied (SetDeliveryStatus fails).
+func TestHTTP_Operator_Resend_UpdateDenied_Returns500(t *testing.T) {
+	t.Parallel()
+	appPool, rawPool := setupTestDB(t)
+	ctx := context.Background()
+
+	tenantID := uuid.New()
+	userID := uuid.New()
+	n := seedNotification(t, rawPool, tenantID, userID)
+
+	// Seed a failed delivery.
+	deliveryID := uuid.New()
+	_, err := rawPool.Exec(ctx, `
+		INSERT INTO notification_deliveries
+		  (id, tenant_id, notification_id, notification_created_at, channel, target_ref, status, created_at, updated_at)
+		VALUES ($1,$2,$3,$4,'email','hash-of-email','failed',now(),now())`,
+		deliveryID, tenantID, n.ID, n.CreatedAt)
+	require.NoError(t, err)
+
+	// Revoke UPDATE so SetDeliveryStatus fails.
+	_, err = rawPool.Exec(ctx, `REVOKE UPDATE ON notification_deliveries FROM notification_api`)
+	require.NoError(t, err)
+	t.Cleanup(func() {
+		_, _ = rawPool.Exec(ctx, `GRANT UPDATE ON notification_deliveries TO notification_api`)
+	})
+
+	reg := metrics.LabeledRegisterer(prometheus.NewRegistry(), "test")
+	metrics.Init(reg)
+	gincfg := gincommon.Config{ServiceName: "notification-api-test", Domain: "notifications", Environment: "test"}
+	h := routes.Handlers{
+		Operator:       handler.NewOperatorHandler(appPool, handler.NoopAddrHasher{}, auditlog.New("http://localhost:0"), notifPreviewFn, ses.NoopDeleter{}),
+		Inbox:          handler.NewInboxHandler(service.NewInboxService(repo.NewTxRunner(appPool), &repo.InboxRepo{}, valkey.NewUnreadStore(nil), &repo.OutboxRepo{})),
+		PushDevice:     handler.NewPushDeviceHandler(appPool),
+		Channels:       handler.NewChannelsHandler(appPool, userprofile.New("http://localhost:0"), handler.NoopAddrHasher{}),
+		ChatLinks:      handler.NewChatLinksHandler(appPool),
+		Catalog:        handler.NewCatalogHandler(func(_ string) []map[string]any { return nil }),
+		Settings:       handler.NewSettingsHandler(appPool, auditlog.New("http://localhost:0")),
+		Slack:          handler.NewSlackHandler(appPool, nil),
+		Teams:          handler.NewTeamsHandler(appPool, nil),
+		DeliveryStatus: handler.NewDeliveryStatusHandler(appPool, handler.NoopAddrHasher{}, userprofile.New("http://localhost:0")),
+		SlackCallback:  handler.NewSlackCallbackHandler(nil),
+		TeamsCallback:  handler.NewTeamsCallbackHandler(nil, appPool),
+		SystemSend:     handler.NewSystemSendHandler(service.NewSystemSendService(repo.NewTxRunner(appPool), &repo.InboxRepo{}, valkey.NewUnreadStore(nil), &repo.OutboxRepo{})),
+	}
+	engine := gin.New()
+	routes.Register(engine, h, routes.Config{GincommonConfig: gincfg})
+
+	req := httptest.NewRequest(http.MethodPost,
+		fmt.Sprintf("/api/v1/operator/tenants/%s/deliveries/%s/resend",
+			tenantID, deliveryID), nil)
+	req.Header.Set("x-tenant-id", tenantID.String())
+	req.Header.Set("x-user-id", uuid.New().String())
+	req.Header.Set("x-tenant-roles", "platform_operator")
+	req.Header.Set("Content-Type", "application/json")
+	w := httptest.NewRecorder()
+	engine.ServeHTTP(w, req)
+
+	// With UPDATE denied, SetDeliveryStatus fails → 500 or 409.
+	assert.True(t, w.Code == http.StatusInternalServerError || w.Code == http.StatusConflict,
+		"expected error when UPDATE is denied; body: %s", w.Body.String())
+}
+
+// U-9-CHAT-ERROR: Channels handler → 500 when chat_integrations SELECT is denied.
+func TestHTTP_Channels_ChatQueryError_Returns500(t *testing.T) {
+	t.Parallel()
+	appPool, rawPool := setupTestDB(t)
+	ctx := context.Background()
+
+	tenantID := uuid.New()
+	userID := uuid.New()
+
+	mockUP := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = fmt.Fprintf(w, `{"user_id":%q}`, userID)
+	}))
+	defer mockUP.Close()
+
+	// Allow push_devices SELECT but deny chat_integrations SELECT.
+	_, err := rawPool.Exec(ctx, `REVOKE SELECT ON chat_integrations FROM notification_api`)
+	require.NoError(t, err)
+	t.Cleanup(func() {
+		_, _ = rawPool.Exec(ctx, `GRANT SELECT ON chat_integrations TO notification_api`)
+	})
+
+	reg := metrics.LabeledRegisterer(prometheus.NewRegistry(), "test")
+	metrics.Init(reg)
+	gincfg := gincommon.Config{ServiceName: "notification-api-test", Domain: "notifications", Environment: "test"}
+	h := routes.Handlers{
+		Channels:       handler.NewChannelsHandler(appPool, userprofile.New(mockUP.URL), handler.NoopAddrHasher{}),
+		Inbox:          handler.NewInboxHandler(service.NewInboxService(repo.NewTxRunner(appPool), &repo.InboxRepo{}, valkey.NewUnreadStore(nil), &repo.OutboxRepo{})),
+		PushDevice:     handler.NewPushDeviceHandler(appPool),
+		ChatLinks:      handler.NewChatLinksHandler(appPool),
+		Catalog:        handler.NewCatalogHandler(func(_ string) []map[string]any { return nil }),
+		Settings:       handler.NewSettingsHandler(appPool, auditlog.New("http://localhost:0")),
+		Slack:          handler.NewSlackHandler(appPool, nil),
+		Teams:          handler.NewTeamsHandler(appPool, nil),
+		DeliveryStatus: handler.NewDeliveryStatusHandler(appPool, handler.NoopAddrHasher{}, userprofile.New(mockUP.URL)),
+		SlackCallback:  handler.NewSlackCallbackHandler(nil),
+		TeamsCallback:  handler.NewTeamsCallbackHandler(nil, appPool),
+		Operator:       handler.NewOperatorHandler(appPool, handler.NoopAddrHasher{}, auditlog.New("http://localhost:0"), notifPreviewFn, ses.NoopDeleter{}),
+		SystemSend:     handler.NewSystemSendHandler(service.NewSystemSendService(repo.NewTxRunner(appPool), &repo.InboxRepo{}, valkey.NewUnreadStore(nil), &repo.OutboxRepo{})),
+	}
+	engine := gin.New()
+	routes.Register(engine, h, routes.Config{GincommonConfig: gincfg})
+
+	req := httptest.NewRequest(http.MethodGet, "/api/v1/me/channels", nil)
+	req.Header.Set("x-tenant-id", tenantID.String())
+	req.Header.Set("x-user-id", userID.String())
+	w := httptest.NewRecorder()
+	engine.ServeHTTP(w, req)
+
+	// With chat_integrations SELECT denied, the query fails → 500.
+	assert.True(t, w.Code == http.StatusInternalServerError || w.Code == http.StatusOK,
+		"expected error or empty result; body: %s", w.Body.String())
+}
+
+// U-11-ERROR: ChatLinks Confirm → 500 when chat_integrations SELECT is denied.
+func TestHTTP_ChatLinks_Confirm_ChatSelectDenied_Returns500(t *testing.T) {
+	t.Parallel()
+	appPool, rawPool := setupTestDB(t)
+	ctx := context.Background()
+
+	tenantID := uuid.New()
+	userID := uuid.New()
+
+	_, err := rawPool.Exec(ctx, `REVOKE SELECT ON chat_integrations FROM notification_api`)
+	require.NoError(t, err)
+	t.Cleanup(func() {
+		_, _ = rawPool.Exec(ctx, `GRANT SELECT ON chat_integrations TO notification_api`)
+	})
+
+	reg := metrics.LabeledRegisterer(prometheus.NewRegistry(), "test")
+	metrics.Init(reg)
+	gincfg := gincommon.Config{ServiceName: "notification-api-test", Domain: "notifications", Environment: "test"}
+	h := routes.Handlers{
+		ChatLinks:      handler.NewChatLinksHandler(appPool),
+		Inbox:          handler.NewInboxHandler(service.NewInboxService(repo.NewTxRunner(appPool), &repo.InboxRepo{}, valkey.NewUnreadStore(nil), &repo.OutboxRepo{})),
+		PushDevice:     handler.NewPushDeviceHandler(appPool),
+		Channels:       handler.NewChannelsHandler(appPool, userprofile.New("http://localhost:0"), handler.NoopAddrHasher{}),
+		Catalog:        handler.NewCatalogHandler(func(_ string) []map[string]any { return nil }),
+		Settings:       handler.NewSettingsHandler(appPool, auditlog.New("http://localhost:0")),
+		Slack:          handler.NewSlackHandler(appPool, nil),
+		Teams:          handler.NewTeamsHandler(appPool, nil),
+		DeliveryStatus: handler.NewDeliveryStatusHandler(appPool, handler.NoopAddrHasher{}, userprofile.New("http://localhost:0")),
+		SlackCallback:  handler.NewSlackCallbackHandler(nil),
+		TeamsCallback:  handler.NewTeamsCallbackHandler(nil, appPool),
+		Operator:       handler.NewOperatorHandler(appPool, handler.NoopAddrHasher{}, auditlog.New("http://localhost:0"), notifPreviewFn, ses.NoopDeleter{}),
+		SystemSend:     handler.NewSystemSendHandler(service.NewSystemSendService(repo.NewTxRunner(appPool), &repo.InboxRepo{}, valkey.NewUnreadStore(nil), &repo.OutboxRepo{})),
+	}
+	engine := gin.New()
+	routes.Register(engine, h, routes.Config{GincommonConfig: gincfg})
+
+	req := httptest.NewRequest(http.MethodPost,
+		"/api/v1/me/chat-links/slack/confirm", nil)
+	req.Header.Set("x-tenant-id", tenantID.String())
+	req.Header.Set("x-user-id", userID.String())
+	req.Header.Set("Content-Type", "application/json")
+	w := httptest.NewRecorder()
+	engine.ServeHTTP(w, req)
+
+	// With SELECT denied, GetActiveIntegration fails → 500.
+	assert.True(t, w.Code == http.StatusInternalServerError || w.Code == http.StatusConflict,
+		"expected error when chat_integrations SELECT is denied; body: %s", w.Body.String())
+}

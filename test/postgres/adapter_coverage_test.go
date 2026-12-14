@@ -470,3 +470,129 @@ func TestChatRepo_ListIntegrations_SelectDenied_ReturnsError(t *testing.T) {
 	})
 	require.Error(t, err)
 }
+
+// ── Additional error paths via permission revocation ──────────────────────────
+
+// AC-INB-05: InboxRepo.InsertIfNew returns error when INSERT is denied.
+func TestInboxRepo_InsertIfNew_InsertDenied_ReturnsError(t *testing.T) {
+	t.Parallel()
+	appPool, rawPool := setupTestDB(t)
+	r := &repo.InboxRepo{}
+	ctx := context.Background()
+
+	tenantID := uuid.New()
+	userID := uuid.New()
+
+	_, err := rawPool.Exec(ctx, `REVOKE INSERT ON notifications FROM notification_api`)
+	require.NoError(t, err)
+	t.Cleanup(func() {
+		_, _ = rawPool.Exec(ctx, `GRANT INSERT ON notifications TO notification_api`)
+	})
+
+	appCtx := withTenantCtx(tenantID.String())
+	err = pgcommon.RunInTx(appCtx, appPool, pgcommon.TxOptions{}, func(ctx context.Context, tx pgcommon.Tx) error {
+		_, e := r.InsertIfNew(ctx, tx, domain.InsertParams{
+			ID: uuid.New(), TenantID: tenantID, UserID: userID,
+			TypeCode: "work.test", SourceEventID: uuid.New(),
+			CollapseKey: "work.test", Title: "T", Body: "B",
+			DeepLink: "https://app.example.com", CreatedAt: time.Now().UTC(),
+		})
+		return e
+	})
+	require.Error(t, err)
+}
+
+// AC-SETTINGS-02: SettingsRepo.Get returns error when SELECT is denied.
+func TestSettingsRepo_Get_SelectDenied_ReturnsError(t *testing.T) {
+	t.Parallel()
+	appPool, rawPool := setupTestDB(t)
+	r := &repo.SettingsRepo{}
+	ctx := context.Background()
+
+	tenantID := uuid.New()
+
+	_, err := rawPool.Exec(ctx, `REVOKE SELECT ON tenant_notification_settings FROM notification_api`)
+	require.NoError(t, err)
+	t.Cleanup(func() {
+		_, _ = rawPool.Exec(ctx, `GRANT SELECT ON tenant_notification_settings TO notification_api`)
+	})
+
+	appCtx := withTenantCtx(tenantID.String())
+	err = pgcommon.RunInTx(appCtx, appPool, pgcommon.TxOptions{}, func(ctx context.Context, tx pgcommon.Tx) error {
+		_, e := r.Get(ctx, tx, tenantID)
+		return e
+	})
+	require.Error(t, err)
+}
+
+// AC-DELIVERY-01: DeliveryRepo.GetByID returns error when SELECT is denied.
+func TestDeliveryRepo_GetByID_SelectDenied_ReturnsError(t *testing.T) {
+	t.Parallel()
+	appPool, rawPool := setupTestDB(t)
+	r := &repo.DeliveryRepo{}
+	ctx := context.Background()
+
+	tenantID := uuid.New()
+
+	_, err := rawPool.Exec(ctx, `REVOKE SELECT ON notification_deliveries FROM notification_api`)
+	require.NoError(t, err)
+	t.Cleanup(func() {
+		_, _ = rawPool.Exec(ctx, `GRANT SELECT ON notification_deliveries TO notification_api`)
+	})
+
+	appCtx := withTenantCtx(tenantID.String())
+	err = pgcommon.RunInTx(appCtx, appPool, pgcommon.TxOptions{}, func(ctx context.Context, tx pgcommon.Tx) error {
+		_, e := r.GetByID(ctx, tx, tenantID, uuid.New())
+		return e
+	})
+	require.Error(t, err)
+}
+
+// AC-INB-06: InboxRepo.GetForUpdate returns error when SELECT is denied.
+func TestInboxRepo_GetForUpdate_SelectDenied_ReturnsError(t *testing.T) {
+	t.Parallel()
+	appPool, rawPool := setupTestDB(t)
+	r := &repo.InboxRepo{}
+	ctx := context.Background()
+
+	tenantID := uuid.New()
+
+	_, err := rawPool.Exec(ctx, `REVOKE SELECT ON notifications FROM notification_api`)
+	require.NoError(t, err)
+	t.Cleanup(func() {
+		_, _ = rawPool.Exec(ctx, `GRANT SELECT ON notifications TO notification_api`)
+	})
+
+	appCtx := withTenantCtx(tenantID.String())
+	err = pgcommon.RunInTx(appCtx, appPool, pgcommon.TxOptions{}, func(ctx context.Context, tx pgcommon.Tx) error {
+		_, e := r.GetForUpdate(ctx, tx, tenantID, uuid.New(), uuid.New())
+		return e
+	})
+	require.Error(t, err)
+}
+
+// AC-INB-07: InboxRepo.List returns error when SELECT is denied.
+func TestInboxRepo_List_SelectDenied_ReturnsError(t *testing.T) {
+	t.Parallel()
+	appPool, rawPool := setupTestDB(t)
+	r := &repo.InboxRepo{}
+	ctx := context.Background()
+
+	tenantID := uuid.New()
+	userID := uuid.New()
+
+	_, err := rawPool.Exec(ctx, `REVOKE SELECT ON notifications FROM notification_api`)
+	require.NoError(t, err)
+	t.Cleanup(func() {
+		_, _ = rawPool.Exec(ctx, `GRANT SELECT ON notifications TO notification_api`)
+	})
+
+	appCtx := withTenantCtx(tenantID.String())
+	err = pgcommon.RunInTx(appCtx, appPool, pgcommon.TxOptions{}, func(ctx context.Context, tx pgcommon.Tx) error {
+		_, e := r.List(ctx, tx, domain.ListInboxParams{
+			TenantID: tenantID, UserID: userID, Limit: 10,
+		})
+		return e
+	})
+	require.Error(t, err)
+}

@@ -40,6 +40,22 @@ func NewDeliveryStatusHandler(pool *pgcommon.Pool, hasher addrHasher, upClient *
 // Response shape (LLD §5.4 T-12):
 //
 //	{user_id, email:{status}, push:{active_device_count}, slack:{status}, teams:{status}}
+//
+// @Summary      Get delivery status for a user
+// @Description  Returns the notification delivery channel status for the specified user within the tenant: email (ok/suppressed/none), active push device count, and Slack/Teams chat-link status. Calls User Profile service to resolve the email address. Requires x-tenant-id header and tenant_admin or tenant_owner role.
+// @Tags         integrations
+// @Accept       json
+// @Produce      json
+// @Param        id  path  string  true  "Target user UUID"
+// @Success      200  {object}  map[string]interface{}
+// @Failure      400  {object}  map[string]string
+// @Failure      401  {object}  map[string]string
+// @Failure      500  {object}  map[string]string
+// @Failure      503  {object}  map[string]string
+// @Security     UserID
+// @Security     TenantID
+// @Security     TenantRoles
+// @Router       /api/v1/tenant/users/{id}/delivery-status [get]
 func (h *DeliveryStatusHandler) Get(c *gin.Context) {
 	tenantID := middleware.TenantID(c)
 	targetUserIDStr := c.Param("id")

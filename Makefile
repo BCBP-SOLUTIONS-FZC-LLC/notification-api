@@ -78,6 +78,7 @@ help:
 	@echo "                           handler annotations (requires handler @Summary/@Router annotation)"
 	@echo "  make swag-check        - fail if swagger files are stale (mirrors CI)"
 	@echo ""
+	@echo "  make seed              - seed manual-testing data (requires docker-up + migrate; run before curl tests)"
 	@echo "  make test-runner       - run scripts/test_runner.py against the live service on :8080"
 	@echo "  make test              - all tests: unit + postgres (requires Docker)"
 	@echo "  make test-ci           - unit + postgres in parallel, merge coverage (CI gate)"
@@ -94,7 +95,7 @@ help:
 	@echo ""
 	@echo "  make docker-build      - build Docker image (requires go_private_token)"
 	@echo "  make docker-push       - push Docker image"
-	@echo "  make docker-up         - start local Postgres + Valkey via docker-compose"
+	@echo "  make docker-up         - start dependencies: Postgres, Valkey, OpenBao, Floci, iam-audit-log, iam-user-profile"
 	@echo "  make docker-down       - stop local containers"
 	@echo "  make trivy             - build the image and Trivy-scan it (CRITICAL/HIGH/UNKNOWN, fixed only);"
 	@echo "                           run by .githooks/pre-push"
@@ -208,6 +209,13 @@ swag:
 .PHONY: swag-check
 swag-check:
 	bash .github/scripts/check-swagger-stale.sh
+
+# seed: insert deterministic manual-testing data into the local Postgres.
+# Prerequisites: make docker-up && make migrate.
+# Run with the service up (make run) to also seed push devices via API.
+.PHONY: seed
+seed:
+	@bash scripts/seed-master.sh
 
 # test-runner: runs scripts/test_runner.py against the live service.
 # Prerequisites: make docker-up && make run (service on :8080, schema migrated).
@@ -342,8 +350,15 @@ docker-push:
 
 .PHONY: docker-up
 docker-up:
-	@echo "Starting Postgres + Valkey..."
-	docker compose up -d postgres redis
+	@echo "Starting Postgres + Valkey + OpenBao + Floci (SNS/SQS/S3) + IAM dependencies..."
+	docker compose up -d postgres redis openbao floci floci-ui iam-audit-log iam-user-profile
+
+.PHONY: migrate
+migrate:
+	@echo "Running notification schema migrations..."
+	@set -a && source .env 2>/dev/null; set +a && \
+	  MIGRATION_DATABASE_URL=$${MIGRATION_DATABASE_URL:-postgres://notification_migrator:devpassword@localhost:5535/notification?sslmode=disable} \
+	  go run github.com/BCBP-SOLUTIONS-FZC-LLC/notification-common/cmd/migrate@v1.0.0-rc.1
 
 .PHONY: docker-down
 docker-down:

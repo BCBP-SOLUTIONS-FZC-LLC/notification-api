@@ -28,6 +28,24 @@ var validCategories = map[string]bool{
 }
 
 // List handles GET /api/v1/notifications (U-1).
+//
+// @Summary      List inbox notifications
+// @Description  Returns a cursor-paginated list of in-app notifications for the authenticated user. Supports filtering by category and unread-only. Requires x-tenant-id and x-user-id headers.
+// @Tags         inbox
+// @Accept       json
+// @Produce      json
+// @Param        limit     query  integer  false  "Number of items to return (1–100, default 20)"
+// @Param        cursor    query  string   false  "Opaque pagination cursor from a previous response"
+// @Param        category  query  string   false  "Filter by category (security, billing, usage, work, access, account, tenant)"
+// @Param        unread    query  boolean  false  "If true, return only unread notifications"
+// @Success      200  {object}  map[string]interface{}
+// @Failure      400  {object}  map[string]string
+// @Failure      401  {object}  map[string]string
+// @Failure      500  {object}  map[string]string
+// @Security     UserID
+// @Security     TenantID
+// @Security     TenantRoles
+// @Router       /api/v1/notifications [get]
 func (h *InboxHandler) List(c *gin.Context) {
 	tenantID := middleware.TenantID(c)
 	userID := middleware.UserID(c)
@@ -135,6 +153,19 @@ func (h *InboxHandler) List(c *gin.Context) {
 }
 
 // UnreadCount handles GET /api/v1/notifications/unread-count (U-3).
+//
+// @Summary      Get unread notification count
+// @Description  Returns the total number of unread in-app notifications for the authenticated user. Count is served from Valkey cache with Postgres fallback. Requires x-tenant-id and x-user-id headers.
+// @Tags         inbox
+// @Accept       json
+// @Produce      json
+// @Success      200  {object}  map[string]interface{}
+// @Failure      401  {object}  map[string]string
+// @Failure      500  {object}  map[string]string
+// @Security     UserID
+// @Security     TenantID
+// @Security     TenantRoles
+// @Router       /api/v1/notifications/unread-count [get]
 func (h *InboxHandler) UnreadCount(c *gin.Context) {
 	tenantID := middleware.TenantID(c)
 	userID := middleware.UserID(c)
@@ -152,6 +183,22 @@ func (h *InboxHandler) UnreadCount(c *gin.Context) {
 }
 
 // MarkRead handles POST /api/v1/notifications/:id/read (U-4).
+//
+// @Summary      Mark a notification as read
+// @Description  Marks the specified notification as read for the authenticated user. Returns 404 if the notification does not exist under the caller's tenant/user scope. Requires x-tenant-id and x-user-id headers.
+// @Tags         inbox
+// @Accept       json
+// @Produce      json
+// @Param        id  path  string  true  "Notification UUID"
+// @Success      204  "no content"
+// @Failure      400  {object}  map[string]string
+// @Failure      401  {object}  map[string]string
+// @Failure      404  {object}  map[string]string
+// @Failure      500  {object}  map[string]string
+// @Security     UserID
+// @Security     TenantID
+// @Security     TenantRoles
+// @Router       /api/v1/notifications/{id}/read [post]
 func (h *InboxHandler) MarkRead(c *gin.Context) {
 	tenantID := middleware.TenantID(c)
 	userID := middleware.UserID(c)
@@ -182,6 +229,19 @@ func (h *InboxHandler) MarkRead(c *gin.Context) {
 }
 
 // MarkAllRead handles POST /api/v1/notifications/read-all (U-5).
+//
+// @Summary      Mark all notifications as read
+// @Description  Marks all unread in-app notifications as read for the authenticated user within the tenant. Requires x-tenant-id and x-user-id headers.
+// @Tags         inbox
+// @Accept       json
+// @Produce      json
+// @Success      204  "no content"
+// @Failure      401  {object}  map[string]string
+// @Failure      500  {object}  map[string]string
+// @Security     UserID
+// @Security     TenantID
+// @Security     TenantRoles
+// @Router       /api/v1/notifications/read-all [post]
 func (h *InboxHandler) MarkAllRead(c *gin.Context) {
 	tenantID := middleware.TenantID(c)
 	userID := middleware.UserID(c)
@@ -198,6 +258,21 @@ func (h *InboxHandler) MarkAllRead(c *gin.Context) {
 }
 
 // Archive handles POST /api/v1/notifications/:id/archive (U-6).
+//
+// @Summary      Archive a notification
+// @Description  Archives the specified in-app notification for the authenticated user. The notification is hidden from the default inbox view but remains stored. Requires x-tenant-id and x-user-id headers.
+// @Tags         inbox
+// @Accept       json
+// @Produce      json
+// @Param        id  path  string  true  "Notification UUID"
+// @Success      204  "no content"
+// @Failure      400  {object}  map[string]string
+// @Failure      401  {object}  map[string]string
+// @Failure      500  {object}  map[string]string
+// @Security     UserID
+// @Security     TenantID
+// @Security     TenantRoles
+// @Router       /api/v1/notifications/{id}/archive [post]
 func (h *InboxHandler) Archive(c *gin.Context) {
 	tenantID := middleware.TenantID(c)
 	userID := middleware.UserID(c)

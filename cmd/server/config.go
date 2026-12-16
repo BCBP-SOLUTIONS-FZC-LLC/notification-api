@@ -21,9 +21,16 @@ type Config struct {
 	SlackClientSecret  string
 	SlackSigningSecret string
 	SlackStateSecret   string // shared with Teams OAuth state
+	// Optional overrides — point at a mock server (e.g. Mockoon) for local testing.
+	// When empty the service uses the real Slack API endpoints.
+	SlackTokenURL  string // default: https://slack.com/api/oauth.v2.access
+	SlackRevokeURL string // default: https://slack.com/api/auth.revoke
 
 	// Microsoft Teams
 	TeamsBotAppID string
+	// Optional override — point at a mock JWKS server for local testing.
+	// When empty the validator fetches from the real Bot Framework OpenID config.
+	TeamsOpenIDConfigURL string // default: https://login.botframework.com/v1/.well-known/openidconfiguration
 
 	// OpenBao (secret manager)
 	OpenBaoAddr  string
@@ -45,6 +52,14 @@ type Config struct {
 	UserProfileBaseURL string
 	AppBaseURL         string // e.g. https://app.bcbpsolutions.com
 
+	// Internal caller — mTLS SPIFFE principal of notification-jobs (optional).
+	// Format: cluster.local/ns/<namespace>/sa/notification-jobs
+	// When empty (local dev) the XFCC check is skipped.
+	NotificationJobsPrincipal string
+
+	// Docs
+	DocsEnabled bool // DOCS_ENABLED=true → Swagger UI at /swagger/index.html
+
 	// Listener
 	Port        int
 	MetricsPort int
@@ -60,7 +75,10 @@ func loadConfig() (*Config, error) {
 		SlackClientSecret:            required("SLACK_CLIENT_SECRET"),
 		SlackSigningSecret:           required("SLACK_SIGNING_SECRET"),
 		SlackStateSecret:             required("SLACK_STATE_SECRET"),
+		SlackTokenURL:                optional("SLACK_TOKEN_URL"),
+		SlackRevokeURL:               optional("SLACK_REVOKE_URL"),
 		TeamsBotAppID:                required("TEAMS_BOT_APP_ID"),
+		TeamsOpenIDConfigURL:         optional("TEAMS_OPENID_CONFIG_URL"),
 		OpenBaoAddr:                  required("OPENBAO_ADDR"),
 		OpenBaoToken:                 required("OPENBAO_TOKEN"),
 		AddrHMACKey:                  required("ADDR_HMAC_KEY"),
@@ -69,6 +87,8 @@ func loadConfig() (*Config, error) {
 		AuditLogBaseURL:              required("AUDIT_LOG_BASE_URL"),
 		UserProfileBaseURL:           required("USER_PROFILE_BASE_URL"),
 		AppBaseURL:                   optional("APP_BASE_URL"),
+		NotificationJobsPrincipal:    optional("NOTIFICATION_JOBS_PRINCIPAL"),
+		DocsEnabled:                  optional("DOCS_ENABLED") == "true",
 	}
 
 	var err error
@@ -116,7 +136,7 @@ func (c *Config) validate() error {
 // dev, or test). Used by the server to pick human-readable log format and
 // gin's debug mode.
 func IsDevLike(env string) bool {
-	return env == "development" || env == "dev" || env == "test"
+	return env == "local" || env == "dev" || env == "test"
 }
 
 func required(key string) string { return os.Getenv(key) }

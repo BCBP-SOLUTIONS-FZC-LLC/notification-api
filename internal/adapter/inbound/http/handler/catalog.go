@@ -24,6 +24,18 @@ func NewCatalogHandler(catalogFn func(locale string) []map[string]any) *CatalogH
 }
 
 // List handles GET /api/v1/notification-types (A-1).
+//
+// @Summary      List notification types
+// @Description  Returns the full public notification type catalog served in-process from notification-common. Used by preference UIs to enumerate available type codes and urgency levels. Locale is resolved from the Accept-Language header (falls back to "en"). Requires x-tenant-id header.
+// @Tags         catalog
+// @Accept       json
+// @Produce      json
+// @Success      200  {object}  map[string]interface{}
+// @Failure      401  {object}  map[string]string
+// @Security     UserID
+// @Security     TenantID
+// @Security     TenantRoles
+// @Router       /api/v1/notification-types [get]
 func (h *CatalogHandler) List(c *gin.Context) {
 	if middleware.TenantID(c) == "" {
 		problemJSON(c, http.StatusUnauthorized, "missing_identity_headers", "")

@@ -42,7 +42,7 @@ func TestValidateToken_NoKidHeader_ReturnsMissingKidError(t *testing.T) {
 	tokenStr, err := token.SignedString(privateKey)
 	require.NoError(t, err)
 
-	v := NewValidator("some-bot")
+	v := NewValidator("some-bot", "")
 	verr := v.ValidateToken(context.Background(), tokenStr)
 	require.Error(t, verr)
 	assert.Contains(t, verr.Error(), "missing kid header",
@@ -53,7 +53,7 @@ func TestValidateToken_NoKidHeader_ReturnsMissingKidError(t *testing.T) {
 // A string that is not valid base64-encoded JWT structure triggers
 // jwt.NewParser().ParseUnverified to return an error.
 func TestValidateToken_UnparseableToken_ReturnsParseError(t *testing.T) {
-	v := NewValidator("any-bot")
+	v := NewValidator("any-bot", "")
 	// A single word with no dot-separated parts cannot be a JWT.
 	err := v.ValidateToken(context.Background(), "this-is-not-a-jwt-at-all")
 	require.Error(t, err)
@@ -87,7 +87,7 @@ func TestValidateToken_HS256Method_ReturnsError(t *testing.T) {
 	rsaKey, err := rsa.GenerateKey(rand.Reader, 2048)
 	require.NoError(t, err)
 
-	v := NewValidator(botAppID)
+	v := NewValidator(botAppID, "")
 	v.mu.Lock()
 	v.keys[kid] = &rsaKey.PublicKey
 	v.fetchedAt = time.Now()
@@ -113,7 +113,7 @@ func TestGetKey_CacheHit_NotExpired_ReturnsWithoutRefresh(t *testing.T) {
 	const kid = "cached-key-id"
 
 	// Pre-populate the cache with a fresh key.
-	v := NewValidator("bot-app")
+	v := NewValidator("bot-app", "")
 	v.mu.Lock()
 	v.keys[kid] = &rsaKey.PublicKey
 	v.fetchedAt = time.Now() // not expired (< 1h ago)
@@ -156,7 +156,7 @@ func TestGetKey_KidNotFoundAfterRefresh_ReturnsNotFoundError(t *testing.T) {
 	}))
 	defer srv.Close()
 
-	v := NewValidator("bot-app")
+	v := NewValidator("bot-app", "")
 	v.httpClient = srv.Client()
 	// Override the openid config URL by using a custom transport that rewrites
 	// the request to the test server.
@@ -197,7 +197,7 @@ func TestRefreshKeys_JWKSFetchError_ReturnsError(t *testing.T) {
 	}))
 	defer srv.Close()
 
-	v := NewValidator("bot-app")
+	v := NewValidator("bot-app", "")
 	v.httpClient = &http.Client{
 		Transport: rewriteHostTransport{base: srv.Client().Transport, host: srv.URL},
 	}
@@ -227,7 +227,7 @@ func TestRefreshKeys_JWKSFetchError_ReturnsError(t *testing.T) {
 	}))
 	defer srv2.Close()
 
-	v2 := NewValidator("bot-app")
+	v2 := NewValidator("bot-app", "")
 	v2.httpClient = &http.Client{
 		Transport: rewriteHostTransport{base: srv2.Client().Transport, host: srv2.URL},
 	}
@@ -275,7 +275,7 @@ func TestRefreshKeys_NonRSAKey_IsSkipped(t *testing.T) {
 	}))
 	defer srv.Close()
 
-	v := NewValidator("bot-app")
+	v := NewValidator("bot-app", "")
 	v.httpClient = &http.Client{
 		Transport: rewriteHostTransport{base: srv.Client().Transport, host: srv.URL},
 	}
@@ -306,7 +306,7 @@ func TestRefreshKeys_InvalidJWKSJSON_ReturnsError(t *testing.T) {
 	}))
 	defer srv.Close()
 
-	v := NewValidator("bot-app")
+	v := NewValidator("bot-app", "")
 	v.httpClient = &http.Client{
 		Transport: rewriteHostTransport{base: srv.Client().Transport, host: srv.URL},
 	}
@@ -320,7 +320,7 @@ func TestRefreshKeys_InvalidJWKSJSON_ReturnsError(t *testing.T) {
 // COV-FJ-01: HTTP transport error when fetching the OpenID config
 // → fetchJWKSURI returns an error.
 func TestFetchJWKSURI_TransportError_ReturnsError(t *testing.T) {
-	v := NewValidator("bot-app")
+	v := NewValidator("bot-app", "")
 	// Transport always returns a network-level error.
 	v.httpClient = &http.Client{
 		Transport: roundTripFunc(func(r *http.Request) (*http.Response, error) {
@@ -342,7 +342,7 @@ func TestFetchJWKSURI_EmptyJWKSURIFromServer_ReturnsError(t *testing.T) {
 	}))
 	defer srv.Close()
 
-	v := NewValidator("bot-app")
+	v := NewValidator("bot-app", "")
 	v.httpClient = &http.Client{
 		Transport: rewriteHostTransport{base: srv.Client().Transport, host: srv.URL},
 	}

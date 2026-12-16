@@ -158,7 +158,7 @@ func TestSlackService_HandleCallback_CreatesIntegration(t *testing.T) {
 	}
 	require.NotEmpty(t, stateToken, "state token must be in Valkey")
 
-	redirectURL, err := svc.HandleCallback(context.Background(), stateToken, "auth-code-xyz")
+	redirectURL, _, _, err := svc.HandleCallback(context.Background(), stateToken, "auth-code-xyz")
 	require.NoError(t, err)
 	assert.Contains(t, redirectURL, "slack=installed")
 }

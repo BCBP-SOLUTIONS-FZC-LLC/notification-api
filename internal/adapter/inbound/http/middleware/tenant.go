@@ -7,6 +7,48 @@ import (
 	"github.com/gin-gonic/gin"
 )
 
+const headerXFCC = "X-Forwarded-Client-Cert"
+
+// principalFromXFCC extracts the mTLS principal ("cluster.local/ns/<ns>/sa/<sa>")
+// from the last element of an X-Forwarded-Client-Cert header's URI=spiffe://… pair.
+// The Istio sidecar appends the verified peer cert URI (APPEND_FORWARD); Envoy drops
+// the header entirely on non-mTLS connections under PeerAuthentication STRICT, so
+// a caller outside the mesh cannot forge it.
+func principalFromXFCC(h string) string {
+	if h == "" {
+		return ""
+	}
+	elems := strings.Split(h, ",")
+	for _, pair := range strings.Split(elems[len(elems)-1], ";") {
+		k, v, ok := strings.Cut(strings.TrimSpace(pair), "=")
+		if ok && strings.EqualFold(k, "URI") {
+			return strings.TrimPrefix(strings.Trim(v, `"`), "spiffe://")
+		}
+	}
+	return ""
+}
+
+// RequireInternalCaller gates /internal/v1/* by mTLS principal. When
+// allowedPrincipal is empty (local dev without a mesh) all callers are
+// admitted so the endpoint stays reachable without Istio.
+func RequireInternalCaller(allowedPrincipal string) gin.HandlerFunc {
+	return func(c *gin.Context) {
+		if allowedPrincipal == "" {
+			c.Next()
+			return
+		}
+		if principalFromXFCC(c.GetHeader(headerXFCC)) != allowedPrincipal {
+			c.AbortWithStatusJSON(http.StatusForbidden, gin.H{
+				"status": http.StatusForbidden,
+				"code":   "insufficient_principal",
+				"detail": "this endpoint is only accessible from internal services",
+			})
+			return
+		}
+		c.Next()
+	}
+}
+
 // Header names injected by the Envoy gateway under mTLS.
 // The service trusts these without further JWT parsing.
 const (

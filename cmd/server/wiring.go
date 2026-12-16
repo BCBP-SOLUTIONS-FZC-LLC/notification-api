@@ -53,7 +53,7 @@ func buildAdapters(cfg *Config) (*adapters, error) {
 	return &adapters{
 		bao:         bao,
 		upClient:    userprofile.New(cfg.UserProfileBaseURL),
-		teamsVal:    botframework.NewValidator(cfg.TeamsBotAppID),
+		teamsVal:    botframework.NewValidator(cfg.TeamsBotAppID, cfg.TeamsOpenIDConfigURL),
 		hasher:      &addrHasherWrapper{h: rawHasher},
 		auditClient: auditlog.New(cfg.AuditLogBaseURL),
 		// TODO: replace with real AWS SES v2 client once
@@ -91,6 +91,8 @@ func buildServices(cfg *Config, pool *pgcommon.Pool, rdb *redis.Client, unread v
 		StateSecret:   cfg.SlackStateSecret,
 		RedirectURI:   slackCallbackURI,
 		AppBaseURL:    cfg.AppBaseURL,
+		TokenURL:      cfg.SlackTokenURL,  // empty → real Slack API
+		RevokeURL:     cfg.SlackRevokeURL, // empty → real Slack API
 	}, ad.bao, sysSend)
 
 	teams := service.NewTeamsService(tx, chatRepo, rdb, service.TeamsConfig{
@@ -120,8 +122,8 @@ func buildHandlers(s *svcs, ad *adapters, pool *pgcommon.Pool) routes.Handlers {
 		ChatLinks:      handler.NewChatLinksHandler(pool),
 		Catalog:        handler.NewCatalogHandler(catalogFn()),
 		Settings:       handler.NewSettingsHandler(pool, ad.auditClient),
-		Slack:          handler.NewSlackHandler(pool, s.slack),
-		Teams:          handler.NewTeamsHandler(pool, s.teams),
+		Slack:          handler.NewSlackHandler(pool, s.slack, ad.auditClient),
+		Teams:          handler.NewTeamsHandler(pool, s.teams, ad.auditClient),
 		DeliveryStatus: handler.NewDeliveryStatusHandler(pool, ad.hasher, ad.upClient),
 		SlackCallback:  handler.NewSlackCallbackHandler(s.slack),
 		TeamsCallback:  handler.NewTeamsCallbackHandler(ad.teamsVal, pool),

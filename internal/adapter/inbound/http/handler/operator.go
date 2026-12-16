@@ -59,6 +59,23 @@ var (
 )
 
 // Preview handles GET /api/v1/operator/tenants/:tenant_id/notifications/preview (O-1).
+//
+// @Summary      Preview a notification template
+// @Description  Renders a notification template for the given type code, channel, and locale using a fixture view model. Used by operators to verify template output before a release. Requires platform_operator role via x-tenant-roles header.
+// @Tags         operator
+// @Accept       json
+// @Produce      json
+// @Param        tenant_id  path   string  true   "Tenant UUID"
+// @Param        type       query  string  true   "Notification type code"
+// @Param        channel    query  string  true   "Delivery channel (email, push, slack, teams, in_app)"
+// @Param        locale     query  string  false  "Locale (en or ar, default en)"
+// @Success      200  {object}  map[string]interface{}
+// @Failure      400  {object}  map[string]string
+// @Failure      500  {object}  map[string]string
+// @Security     UserID
+// @Security     TenantID
+// @Security     TenantRoles
+// @Router       /api/v1/operator/tenants/{tenant_id}/notifications/preview [get]
 func (h *OperatorHandler) Preview(c *gin.Context) {
 	tenantID := c.Param("tenant_id")
 	if _, err := uuid.Parse(tenantID); err != nil {
@@ -103,6 +120,23 @@ func (h *OperatorHandler) Preview(c *gin.Context) {
 //  2. Guard: status must be "failed" or "cancelled" (409 delivery_not_resendable otherwise).
 //  3. In one RunInTx: ST-1 SetDeliveryStatus → "pending"; ST-2 EnqueueDispatch.
 //  4. Return 202 Accepted.
+//
+// @Summary      Resend a failed delivery
+// @Description  Re-enqueues a delivery that is in "failed" or "cancelled" state. Atomically resets the status to "pending" and enqueues a new dispatch. Returns 409 if the delivery cannot be resent (wrong status or concurrent state change). Requires platform_operator role via x-tenant-roles header.
+// @Tags         operator
+// @Accept       json
+// @Produce      json
+// @Param        tenant_id    path  string  true  "Tenant UUID"
+// @Param        delivery_id  path  string  true  "Delivery UUID"
+// @Success      202  {object}  map[string]interface{}
+// @Failure      400  {object}  map[string]string
+// @Failure      404  {object}  map[string]string
+// @Failure      409  {object}  map[string]string
+// @Failure      500  {object}  map[string]string
+// @Security     UserID
+// @Security     TenantID
+// @Security     TenantRoles
+// @Router       /api/v1/operator/tenants/{tenant_id}/deliveries/{delivery_id}/resend [post]
 func (h *OperatorHandler) Resend(c *gin.Context) {
 	tenantIDStr := c.Param("tenant_id")
 	deliveryIDStr := c.Param("delivery_id")
@@ -177,6 +211,20 @@ func (h *OperatorHandler) Resend(c *gin.Context) {
 }
 
 // GetSuppression handles GET /api/v1/operator/email-suppressions?address= (O-3 GET).
+//
+// @Summary      Look up an email suppression
+// @Description  Looks up whether a given email address is on the suppression list. The address is hashed before the lookup so the plaintext address is never stored. Returns suppressed status, reason, and created_at timestamp. Requires platform_operator role via x-tenant-roles header.
+// @Tags         operator
+// @Accept       json
+// @Produce      json
+// @Param        address  query  string  true  "Email address to look up"
+// @Success      200  {object}  map[string]interface{}
+// @Failure      400  {object}  map[string]string
+// @Failure      500  {object}  map[string]string
+// @Security     UserID
+// @Security     TenantID
+// @Security     TenantRoles
+// @Router       /api/v1/operator/email-suppressions [get]
 func (h *OperatorHandler) GetSuppression(c *gin.Context) {
 	address := c.Query("address")
 	if address == "" {
@@ -217,6 +265,20 @@ func (h *OperatorHandler) GetSuppression(c *gin.Context) {
 //  3. Best-effort AL-5 write — only when suppression existed.
 //  4. Increment notification_api_suppression_removes_total.
 //  5. Return 204 — never gated on audit or SES success.
+//
+// @Summary      Remove an email suppression
+// @Description  Removes an email address from the suppression list and best-effort removes it from the SES account-level suppression list. Idempotent — returns 204 whether or not the address was suppressed. Emits AL-5 audit event and increments suppression_removes metric when the address was actually found. Requires platform_operator role via x-tenant-roles header.
+// @Tags         operator
+// @Accept       json
+// @Produce      json
+// @Param        address  query  string  true  "Email address to remove from suppression"
+// @Success      204  "no content"
+// @Failure      400  {object}  map[string]string
+// @Failure      500  {object}  map[string]string
+// @Security     UserID
+// @Security     TenantID
+// @Security     TenantRoles
+// @Router       /api/v1/operator/email-suppressions [delete]
 func (h *OperatorHandler) DeleteSuppression(c *gin.Context) {
 	address := c.Query("address")
 	if address == "" {
@@ -225,6 +287,7 @@ func (h *OperatorHandler) DeleteSuppression(c *gin.Context) {
 	}
 
 	actorID := middleware.UserID(c)
+	tenantID := middleware.TenantID(c)
 	hash := h.addrHasher.Email(address)
 	ctx := c.Request.Context()
 	log := logger.FromGin(c)
@@ -252,7 +315,7 @@ func (h *OperatorHandler) DeleteSuppression(c *gin.Context) {
 		}
 
 		// Best-effort AL-5 audit write.
-		if err := h.auditClient.WriteSuppressionRemoved(ctx, actorID, hash, priorResult.Reason); err != nil {
+		if err := h.auditClient.WriteSuppressionRemoved(ctx, actorID, tenantID, hash, priorResult.Reason); err != nil {
 			log.Warn("audit log AL-5 failed for email.suppression_removed",
 				map[string]interface{}{"actor_id": actorID, "error": err.Error()})
 			metrics.AuditLogFailures.Inc()

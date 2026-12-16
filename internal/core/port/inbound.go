@@ -31,8 +31,9 @@ type SlackService interface {
 	// InstallURL mints a single-use HMAC state token and returns the Slack OAuth authorize URL (T-4).
 	InstallURL(ctx context.Context, tenantID, userID string) (string, error)
 	// HandleCallback validates the state token, exchanges the code, writes to OpenBao,
-	// inserts chat_integrations, and returns the redirect URL (T-5).
-	HandleCallback(ctx context.Context, state, code string) (redirectURL string, err error)
+	// inserts chat_integrations, and returns the redirect URL plus tenantID and
+	// installerID so the handler can write the AL-5 audit entry (T-5).
+	HandleCallback(ctx context.Context, state, code string) (redirectURL, tenantID, installerID string, err error)
 	// Revoke revokes the bot token at Slack, deletes the OpenBao secret, and cancels
 	// pending deliveries (T-7, admin-initiated).
 	Revoke(ctx context.Context, tenantID, adminUserID string) error
@@ -47,8 +48,9 @@ type TeamsService interface {
 	// InstallURL mints a state token and returns the Entra admin-consent redirect URL (T-8).
 	InstallURL(ctx context.Context, tenantID, userID string) (string, error)
 	// HandleCallback validates the state token, stores the Entra tenant ID,
-	// inserts chat_integrations, and returns the redirect URL (T-9).
-	HandleCallback(ctx context.Context, state, entraTeamID, adminConsent string) (redirectURL string, err error)
+	// inserts chat_integrations, and returns the redirect URL plus tenantID and
+	// installerID so the handler can write the AL-5 audit entry (T-9).
+	HandleCallback(ctx context.Context, state, entraTeamID, adminConsent string) (redirectURL, tenantID, installerID string, err error)
 	// Uninstall cancels pending Teams deliveries and marks the integration revoked (T-11).
 	Uninstall(ctx context.Context, tenantID, adminUserID string) error
 }

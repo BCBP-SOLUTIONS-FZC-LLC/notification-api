@@ -20,7 +20,9 @@ func TestWriteSettingsChanged_Success(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		assert.Equal(t, http.MethodPost, r.Method)
 		assert.Contains(t, r.URL.Path, auditEntryPath)
-		assert.Equal(t, callerRoleValue, r.Header.Get(callerRoleHeader))
+		assert.Equal(t, systemUserID, r.Header.Get("x-user-id"))
+		assert.Equal(t, "notification-system", r.Header.Get("x-tenant-roles"))
+		assert.NotEmpty(t, r.Header.Get("x-tenant-id"))
 		assert.NotEmpty(t, r.Header.Get(idempotencyKeyHeader))
 		w.WriteHeader(http.StatusCreated)
 	}))
@@ -54,13 +56,14 @@ func TestWriteSettingsChanged_NetworkError_ReturnsError(t *testing.T) {
 func TestWriteSuppressionRemoved_Success(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		assert.Equal(t, http.MethodPost, r.Method)
-		assert.Equal(t, callerRoleValue, r.Header.Get(callerRoleHeader))
+		assert.Equal(t, systemUserID, r.Header.Get("x-user-id"))
+		assert.Equal(t, "notification-system", r.Header.Get("x-tenant-roles"))
 		w.WriteHeader(http.StatusNoContent)
 	}))
 	defer srv.Close()
 
 	c := New(srv.URL)
-	err := c.WriteSuppressionRemoved(context.Background(), "actor-uuid", []byte("hash"), "hard_bounce")
+	err := c.WriteSuppressionRemoved(context.Background(), "actor-uuid", "tenant-uuid", []byte("hash"), "hard_bounce")
 	assert.NoError(t, err)
 }
 
@@ -72,13 +75,13 @@ func TestWriteSuppressionRemoved_Non2xx_ReturnsError(t *testing.T) {
 	defer srv.Close()
 
 	c := New(srv.URL)
-	err := c.WriteSuppressionRemoved(context.Background(), "actor", []byte("h"), "complaint")
+	err := c.WriteSuppressionRemoved(context.Background(), "actor", "tenant", []byte("h"), "complaint")
 	assert.Error(t, err)
 }
 
 // WriteSuppressionRemoved — network error → error
 func TestWriteSuppressionRemoved_NetworkError_ReturnsError(t *testing.T) {
 	c := New("http://127.0.0.1:1")
-	err := c.WriteSuppressionRemoved(context.Background(), "actor", []byte("h"), "operator")
+	err := c.WriteSuppressionRemoved(context.Background(), "actor", "tenant", []byte("h"), "operator")
 	assert.Error(t, err)
 }

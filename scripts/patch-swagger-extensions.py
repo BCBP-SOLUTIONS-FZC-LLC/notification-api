@@ -29,13 +29,14 @@ ROOT = Path(__file__).parent.parent
 TAGS = [
     {"name": "inbox",        "description": "In-app inbox — list, unread count, mark read, archive (U-1, U-3–U-6)"},
     {"name": "push",         "description": "Push device registration — register and deactivate FCM tokens (U-7, U-8)"},
-    {"name": "channels",     "description": "Channel status and chat-link management (U-9–U-12)"},
+    {"name": "me",           "description": "Caller's own channels and Slack/Teams chat-link management (U-9–U-12)"},
     {"name": "catalog",      "description": "Notification type catalog for the preference UI (A-1)"},
     {"name": "settings",     "description": "Tenant notification settings and delivery status (T-1, T-2, T-12)"},
     {"name": "integrations", "description": "Slack and Teams OAuth install, callbacks, and management (T-3–T-11)"},
     {"name": "callbacks",    "description": "Provider callbacks — Slack HMAC (CB-1), Teams Bot Framework JWT (CB-2)"},
     {"name": "operator",     "description": "Operator management routes — platform_operator required (O-1–O-3)"},
     {"name": "internal",     "description": "Mesh-only system-send — notification-jobs SA only via Istio (I-1)"},
+    {"name": "infra",        "description": "Health probes and AsyncAPI spec (unauthenticated)"},
 ]
 
 

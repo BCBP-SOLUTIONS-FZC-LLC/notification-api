@@ -138,7 +138,7 @@ func TestTeamsService_HandleCallback_AdminConsentGranted_CreatesIntegration(t *t
 	require.NotEmpty(t, stateToken)
 
 	entraTeamID := "entra-tenant-" + uuid.New().String()
-	redirectURL, err := svc.HandleCallback(context.Background(), stateToken, entraTeamID, "True")
+	redirectURL, _, _, err := svc.HandleCallback(context.Background(), stateToken, entraTeamID, "True")
 	require.NoError(t, err)
 	assert.Contains(t, redirectURL, "teams=installed")
 }
@@ -154,7 +154,7 @@ func TestTeamsService_HandleCallback_ConsentDenied_ReturnsConsentDeniedURL(t *te
 	require.NoError(t, err)
 
 	// Invalid state → invalid_state error (state consumed on first use)
-	_, err = svc.HandleCallback(context.Background(), "invalid-state-token", "entra-id", "False")
+	_, _, _, err = svc.HandleCallback(context.Background(), "invalid-state-token", "entra-id", "False")
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "invalid_state")
 }

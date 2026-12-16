@@ -10,7 +10,9 @@ import (
 )
 
 // SystemSendHandler covers I-1 (POST /internal/v1/notifications/system).
-// Admission is by Istio AuthorizationPolicy (notification-jobs SA only); no JWT check here.
+// Admission is dual-layer: Istio AuthorizationPolicy (notification-jobs SA only) is the
+// primary gate; RequireInternalCaller provides defence-in-depth by verifying the
+// X-Forwarded-Client-Cert XFCC principal at the application layer.
 type SystemSendHandler struct {
 	svc port.SystemSendService
 }
@@ -21,6 +23,19 @@ func NewSystemSendHandler(svc port.SystemSendService) *SystemSendHandler {
 }
 
 // Send handles POST /internal/v1/notifications/system (I-1).
+//
+// @Summary      Send a system notification
+// @Description  Sends a system-triggered notification to one or more recipients within a tenant. The type_code must be a registered system-send type in the catalog. Admission is dual-layer: Istio AuthorizationPolicy (notification-jobs SA) + XFCC principal check (RequireInternalCaller).
+// @Tags         internal
+// @Accept       json
+// @Produce      json
+// @Param        body  body  object  true  "request body"
+// @Success      201  {object}  map[string]interface{}
+// @Failure      400  {object}  map[string]string
+// @Failure      403  {object}  map[string]string
+// @Failure      500  {object}  map[string]string
+// @Security     UserID
+// @Router       /internal/v1/notifications/system [post]
 func (h *SystemSendHandler) Send(c *gin.Context) {
 	var body struct {
 		TypeCode   string `json:"type_code"`
@@ -72,5 +87,5 @@ func (h *SystemSendHandler) Send(c *gin.Context) {
 		return
 	}
 
-	c.JSON(http.StatusAccepted, gin.H{"accepted": accepted})
+	c.JSON(http.StatusCreated, gin.H{"accepted": accepted})
 }

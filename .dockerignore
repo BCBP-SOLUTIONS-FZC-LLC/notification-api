@@ -6,6 +6,7 @@
 # Documentation.
 doc/
 docs/
+!docs/swagger/
 *.md
 README*
 

@@ -38,6 +38,16 @@ func NewTeamsCallbackHandler(validator *botframework.Validator, pool *pgcommon.P
 //  3. On valid token: process the activity type.
 //  4. For conversationUpdate activities: store the ConversationReference to
 //     chat_user_links.conversation_ref (§4.3.5) so the dispatcher can send proactive messages.
+//
+// @Summary      Teams Bot Framework webhook
+// @Description  Receives Microsoft Teams Bot Framework activity payloads. Validates the Bearer JWT (RS256, iss=api.botframework.com). For conversationUpdate activities, stores the ConversationReference in chat_user_links so the dispatcher can send proactive messages. Always returns 200 — Bot Framework retries on non-200. No gateway auth.
+// @Tags         callbacks
+// @Accept       json
+// @Produce      json
+// @Param        Authorization  header  string  true  "Bearer token from Bot Framework"
+// @Success      200  {object}  map[string]interface{}
+// @Failure      401  {object}  map[string]string
+// @Router       /hooks/teams/messages [post]
 func (h *TeamsCallbackHandler) HandleMessage(c *gin.Context) {
 	// 1. Extract the Bearer token.
 	authHeader := c.GetHeader("Authorization")

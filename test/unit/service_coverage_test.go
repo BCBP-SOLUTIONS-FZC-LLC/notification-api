@@ -177,7 +177,7 @@ func TestSlack_HandleCallback_CustomTokenURL_UsesCustomURL(t *testing.T) {
 	}
 
 	svc := service.NewSlackService(&passthroughTxRunner{}, chat, rdb, cfg, bao, nil)
-	redirectURL, err := svc.HandleCallback(context.Background(), stateToken, "auth-code-123")
+	redirectURL, _, _, err := svc.HandleCallback(context.Background(), stateToken, "auth-code-123")
 	require.NoError(t, err)
 	assert.Contains(t, redirectURL, "slack=installed")
 }
@@ -416,7 +416,7 @@ func TestSlack_tokenURL_DefaultBranch_UsedWhenEmpty(t *testing.T) {
 	// The call will fail (slack_oauth_failed or network error) because we're not
 	// pointing at a real Slack server — but the defaultSlackTokenURL branch was
 	// executed. We just assert that the error is not "state lookup" or "invalid_state".
-	_, err := svc.HandleCallback(context.Background(), stateToken, "dummy-code")
+	_, _, _, err := svc.HandleCallback(context.Background(), stateToken, "dummy-code")
 	require.Error(t, err)
 	assert.NotContains(t, err.Error(), "invalid_state", "state was valid; error must come from OAuth exchange")
 	assert.NotContains(t, err.Error(), "state lookup", "GetDel succeeded; error must come from OAuth exchange")
@@ -433,7 +433,7 @@ func TestSlack_HandleCallback_GetDelError_ReturnsStateLookupError(t *testing.T) 
 	// Close the server so GetDel returns a real network error (not redis.Nil).
 	mr.Close()
 
-	_, err := svc.HandleCallback(context.Background(), "some-state-token", "auth-code")
+	_, _, _, err := svc.HandleCallback(context.Background(), "some-state-token", "auth-code")
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "state lookup")
 }
@@ -465,7 +465,7 @@ func TestSlack_HandleCallback_OpenBaoWriteSecretError_ReturnsOpenBaoUnavailable(
 	}
 	svc := service.NewSlackService(&passthroughTxRunner{}, nil, rdb, cfg, bao, nil)
 
-	_, err := svc.HandleCallback(context.Background(), stateToken, "auth-code")
+	_, _, _, err := svc.HandleCallback(context.Background(), stateToken, "auth-code")
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "openbao_unavailable")
 }
@@ -504,7 +504,7 @@ func TestTeams_HandleCallback_GetDelError_ReturnsStateLookupError(t *testing.T) 
 	// Close miniredis so GetDel returns a real network error (not redis.Nil).
 	mr.Close()
 
-	_, err := svc.HandleCallback(context.Background(), "some-state-token", "entra-id", "True")
+	_, _, _, err := svc.HandleCallback(context.Background(), "some-state-token", "entra-id", "True")
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "state lookup")
 }

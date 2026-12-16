@@ -1,27 +1,1447 @@
-swagger: "2.0"
+basePath: /api/v1
+host: localhost:8080
 info:
-  title: notification-api
-  version: "1.0"
-  description: >
-    Notification API — in-app inbox, push device registration, Slack/Teams
-    integration, provider callbacks, and operator management (LLD §5).
-
-    **Identity.** Only from gateway- or mesh-injected x-user-id, x-tenant-id
-    and x-tenant-roles (§5.1, API-1), never the body. Errors are RFC 9457
-    problems (application/problem+json) with the §17 error code.
   contact:
+    email: admin@bcbpsolutions.com
     name: BCBP Solutions
+  description: |-
+    In-app notification inbox, push device registration, Slack/Teams integration, provider callbacks, and operator management (LLD §5).
+
+    **Tenant isolation.** Every resource is scoped by `x-tenant-id`; cross-tenant reads are blocked by row-level security (`app.tenant_id` GUC, RLS-1). The unread-count badge (U-3) uses a Valkey cache with Postgres fallback.
+
+    **Route prefixes.**  `/api/v1/*` — authenticated tenant users (JWT via gateway).  `/api/v1/internal/*` — in-mesh services only (Istio AuthorizationPolicy, `notification-jobs` SA).  `/api/v1/operator/*` — platform operators (`platform_operator` role).  `/hooks/*` — provider callbacks (Slack HMAC-SHA256 / Teams Bot Framework JWT, no gateway auth).
   license:
     name: Proprietary
-basePath: /api/v1
-paths: {}
+  title: Notification API
+  version: "1.0"
+paths:
+  /api/v1/me/channels:
+    get:
+      consumes:
+      - application/json
+      description: 'Returns the current delivery channel status for the authenticated
+        user: email (verified/suppressed/none), active push devices, and Slack/Teams
+        chat-link status (confirmed/matched/unlinked/unavailable/not_installed). Calls
+        User Profile service to resolve the email address. Requires x-tenant-id and
+        x-user-id headers.'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            additionalProperties: true
+            type: object
+        "401":
+          description: Unauthorized
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+        "500":
+          description: Internal Server Error
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+        "503":
+          description: Service Unavailable
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+      security:
+      - UserID: []
+      - TenantID: []
+      - TenantRoles: []
+      summary: Get caller's notification channel status
+      tags:
+      - me
+  /api/v1/me/chat-links/{provider}:
+    delete:
+      consumes:
+      - application/json
+      description: Sets the caller's chat-link status to "unlinked" for the specified
+        provider (slack or teams). Idempotent — returns 204 even if no active integration
+        or link exists. Requires x-tenant-id and x-user-id headers.
+      parameters:
+      - description: Chat provider (slack or teams)
+        in: path
+        name: provider
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "204":
+          description: no content
+        "400":
+          description: Bad Request
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+        "401":
+          description: Unauthorized
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+        "500":
+          description: Internal Server Error
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+      security:
+      - UserID: []
+      - TenantID: []
+      - TenantRoles: []
+      summary: Unlink a chat provider
+      tags:
+      - me
+  /api/v1/me/chat-links/{provider}/confirm:
+    post:
+      consumes:
+      - application/json
+      description: Advances the caller's chat-link status from "matched" to "confirmed"
+        for the specified provider (slack or teams). Returns 409 if no matched link
+        exists. Requires x-tenant-id and x-user-id headers.
+      parameters:
+      - description: Chat provider (slack or teams)
+        in: path
+        name: provider
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            additionalProperties: true
+            type: object
+        "400":
+          description: Bad Request
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+        "401":
+          description: Unauthorized
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+        "409":
+          description: Conflict
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+        "500":
+          description: Internal Server Error
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+      security:
+      - UserID: []
+      - TenantID: []
+      - TenantRoles: []
+      summary: Confirm a chat-link
+      tags:
+      - me
+  /api/v1/me/chat-links/{provider}/relink:
+    post:
+      consumes:
+      - application/json
+      description: Sets the caller's chat-link status to "matched" for the specified
+        provider (slack or teams), signalling that the user wants to reconnect their
+        chat identity. Returns 409 if the integration is not installed. Requires x-tenant-id
+        and x-user-id headers.
+      parameters:
+      - description: Chat provider (slack or teams)
+        in: path
+        name: provider
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "202":
+          description: accepted
+        "400":
+          description: Bad Request
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+        "401":
+          description: Unauthorized
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+        "409":
+          description: Conflict
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+        "500":
+          description: Internal Server Error
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+      security:
+      - UserID: []
+      - TenantID: []
+      - TenantRoles: []
+      summary: Request a chat-link relink
+      tags:
+      - me
+  /api/v1/notification-types:
+    get:
+      consumes:
+      - application/json
+      description: Returns the full public notification type catalog served in-process
+        from notification-common. Used by preference UIs to enumerate available type
+        codes and urgency levels. Locale is resolved from the Accept-Language header
+        (falls back to "en"). Requires x-tenant-id header.
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            additionalProperties: true
+            type: object
+        "401":
+          description: Unauthorized
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+      security:
+      - UserID: []
+      - TenantID: []
+      - TenantRoles: []
+      summary: List notification types
+      tags:
+      - catalog
+  /api/v1/notifications:
+    get:
+      consumes:
+      - application/json
+      description: Returns a cursor-paginated list of in-app notifications for the
+        authenticated user. Supports filtering by category and unread-only. Requires
+        x-tenant-id and x-user-id headers.
+      parameters:
+      - description: Number of items to return (1–100, default 20)
+        in: query
+        name: limit
+        type: integer
+      - description: Opaque pagination cursor from a previous response
+        in: query
+        name: cursor
+        type: string
+      - description: Filter by category (security, billing, usage, work, access, account,
+          tenant)
+        in: query
+        name: category
+        type: string
+      - description: If true, return only unread notifications
+        in: query
+        name: unread
+        type: boolean
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            additionalProperties: true
+            type: object
+        "400":
+          description: Bad Request
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+        "401":
+          description: Unauthorized
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+        "500":
+          description: Internal Server Error
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+      security:
+      - UserID: []
+      - TenantID: []
+      - TenantRoles: []
+      summary: List inbox notifications
+      tags:
+      - inbox
+  /api/v1/notifications/{id}/archive:
+    post:
+      consumes:
+      - application/json
+      description: Archives the specified in-app notification for the authenticated
+        user. The notification is hidden from the default inbox view but remains stored.
+        Requires x-tenant-id and x-user-id headers.
+      parameters:
+      - description: Notification UUID
+        in: path
+        name: id
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "204":
+          description: no content
+        "400":
+          description: Bad Request
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+        "401":
+          description: Unauthorized
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+        "500":
+          description: Internal Server Error
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+      security:
+      - UserID: []
+      - TenantID: []
+      - TenantRoles: []
+      summary: Archive a notification
+      tags:
+      - inbox
+  /api/v1/notifications/{id}/read:
+    post:
+      consumes:
+      - application/json
+      description: Marks the specified notification as read for the authenticated
+        user. Returns 404 if the notification does not exist under the caller's tenant/user
+        scope. Requires x-tenant-id and x-user-id headers.
+      parameters:
+      - description: Notification UUID
+        in: path
+        name: id
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "204":
+          description: no content
+        "400":
+          description: Bad Request
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+        "401":
+          description: Unauthorized
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+        "404":
+          description: Not Found
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+        "500":
+          description: Internal Server Error
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+      security:
+      - UserID: []
+      - TenantID: []
+      - TenantRoles: []
+      summary: Mark a notification as read
+      tags:
+      - inbox
+  /api/v1/notifications/read-all:
+    post:
+      consumes:
+      - application/json
+      description: Marks all unread in-app notifications as read for the authenticated
+        user within the tenant. Requires x-tenant-id and x-user-id headers.
+      produces:
+      - application/json
+      responses:
+        "204":
+          description: no content
+        "401":
+          description: Unauthorized
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+        "500":
+          description: Internal Server Error
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+      security:
+      - UserID: []
+      - TenantID: []
+      - TenantRoles: []
+      summary: Mark all notifications as read
+      tags:
+      - inbox
+  /api/v1/notifications/unread-count:
+    get:
+      consumes:
+      - application/json
+      description: Returns the total number of unread in-app notifications for the
+        authenticated user. Count is served from Valkey cache with Postgres fallback.
+        Requires x-tenant-id and x-user-id headers.
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            additionalProperties: true
+            type: object
+        "401":
+          description: Unauthorized
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+        "500":
+          description: Internal Server Error
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+      security:
+      - UserID: []
+      - TenantID: []
+      - TenantRoles: []
+      summary: Get unread notification count
+      tags:
+      - inbox
+  /api/v1/operator/email-suppressions:
+    delete:
+      consumes:
+      - application/json
+      description: Removes an email address from the suppression list and best-effort
+        removes it from the SES account-level suppression list. Idempotent — returns
+        204 whether or not the address was suppressed. Emits AL-5 audit event and
+        increments suppression_removes metric when the address was actually found.
+        Requires platform_operator role via x-tenant-roles header.
+      parameters:
+      - description: Email address to remove from suppression
+        in: query
+        name: address
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "204":
+          description: no content
+        "400":
+          description: Bad Request
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+        "500":
+          description: Internal Server Error
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+      security:
+      - UserID: []
+      - TenantID: []
+      - TenantRoles: []
+      summary: Remove an email suppression
+      tags:
+      - operator
+    get:
+      consumes:
+      - application/json
+      description: Looks up whether a given email address is on the suppression list.
+        The address is hashed before the lookup so the plaintext address is never
+        stored. Returns suppressed status, reason, and created_at timestamp. Requires
+        platform_operator role via x-tenant-roles header.
+      parameters:
+      - description: Email address to look up
+        in: query
+        name: address
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            additionalProperties: true
+            type: object
+        "400":
+          description: Bad Request
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+        "500":
+          description: Internal Server Error
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+      security:
+      - UserID: []
+      - TenantID: []
+      - TenantRoles: []
+      summary: Look up an email suppression
+      tags:
+      - operator
+  /api/v1/operator/tenants/{tenant_id}/deliveries/{delivery_id}/resend:
+    post:
+      consumes:
+      - application/json
+      description: Re-enqueues a delivery that is in "failed" or "cancelled" state.
+        Atomically resets the status to "pending" and enqueues a new dispatch. Returns
+        409 if the delivery cannot be resent (wrong status or concurrent state change).
+        Requires platform_operator role via x-tenant-roles header.
+      parameters:
+      - description: Tenant UUID
+        in: path
+        name: tenant_id
+        required: true
+        type: string
+      - description: Delivery UUID
+        in: path
+        name: delivery_id
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "202":
+          description: Accepted
+          schema:
+            additionalProperties: true
+            type: object
+        "400":
+          description: Bad Request
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+        "404":
+          description: Not Found
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+        "409":
+          description: Conflict
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+        "500":
+          description: Internal Server Error
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+      security:
+      - UserID: []
+      - TenantID: []
+      - TenantRoles: []
+      summary: Resend a failed delivery
+      tags:
+      - operator
+  /api/v1/operator/tenants/{tenant_id}/notifications/preview:
+    get:
+      consumes:
+      - application/json
+      description: Renders a notification template for the given type code, channel,
+        and locale using a fixture view model. Used by operators to verify template
+        output before a release. Requires platform_operator role via x-tenant-roles
+        header.
+      parameters:
+      - description: Tenant UUID
+        in: path
+        name: tenant_id
+        required: true
+        type: string
+      - description: Notification type code
+        in: query
+        name: type
+        required: true
+        type: string
+      - description: Delivery channel (email, push, slack, teams, in_app)
+        in: query
+        name: channel
+        required: true
+        type: string
+      - description: Locale (en or ar, default en)
+        in: query
+        name: locale
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            additionalProperties: true
+            type: object
+        "400":
+          description: Bad Request
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+        "500":
+          description: Internal Server Error
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+      security:
+      - UserID: []
+      - TenantID: []
+      - TenantRoles: []
+      summary: Preview a notification template
+      tags:
+      - operator
+  /api/v1/push-devices:
+    post:
+      consumes:
+      - application/json
+      description: Registers or updates an FCM push device token for the authenticated
+        user. If the token already exists it is upserted (returns 200); a new token
+        returns 201. Platform must be android, ios, or web. Requires x-tenant-id and
+        x-user-id headers.
+      parameters:
+      - description: request body
+        in: body
+        name: body
+        required: true
+        schema:
+          type: object
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            additionalProperties: true
+            type: object
+        "201":
+          description: Created
+          schema:
+            additionalProperties: true
+            type: object
+        "400":
+          description: Bad Request
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+        "401":
+          description: Unauthorized
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+        "500":
+          description: Internal Server Error
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+      security:
+      - UserID: []
+      - TenantID: []
+      - TenantRoles: []
+      summary: Register a push device token
+      tags:
+      - push
+  /api/v1/push-devices/{id}:
+    delete:
+      consumes:
+      - application/json
+      description: Deactivates the specified push device token for the authenticated
+        user. The device will no longer receive push notifications. Idempotent — returns
+        204 even if the device was already inactive. Requires x-tenant-id and x-user-id
+        headers.
+      parameters:
+      - description: Push device UUID
+        in: path
+        name: id
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "204":
+          description: no content
+        "400":
+          description: Bad Request
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+        "401":
+          description: Unauthorized
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+        "500":
+          description: Internal Server Error
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+      security:
+      - UserID: []
+      - TenantID: []
+      - TenantRoles: []
+      summary: Deactivate a push device token
+      tags:
+      - push
+  /api/v1/tenant/integrations:
+    get:
+      consumes:
+      - application/json
+      description: Returns the installation state for all supported chat integrations
+        (Slack, Teams) for the tenant. Each entry includes state, installer, timestamps,
+        and default channel reference. Requires x-tenant-id header and tenant_admin
+        or tenant_owner role.
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            additionalProperties: true
+            type: object
+        "401":
+          description: Unauthorized
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+        "500":
+          description: Internal Server Error
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+      security:
+      - UserID: []
+      - TenantID: []
+      - TenantRoles: []
+      summary: List tenant integrations
+      tags:
+      - integrations
+  /api/v1/tenant/integrations/slack:
+    delete:
+      consumes:
+      - application/json
+      description: Revokes the tenant's Slack bot token at Slack, cancels pending
+        deliveries, and marks the integration as revoked. Returns 409 if no active
+        Slack integration exists. Emits AL-5 audit event on success. Requires x-tenant-id
+        and x-user-id headers and tenant_admin or tenant_owner role.
+      produces:
+      - application/json
+      responses:
+        "204":
+          description: no content
+        "401":
+          description: Unauthorized
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+        "409":
+          description: Conflict
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+        "500":
+          description: Internal Server Error
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+      security:
+      - UserID: []
+      - TenantID: []
+      - TenantRoles: []
+      summary: Uninstall Slack integration
+      tags:
+      - integrations
+  /api/v1/tenant/integrations/slack/default-channel:
+    put:
+      consumes:
+      - application/json
+      description: Sets the default Slack channel reference for the tenant's Slack
+        integration. The channel_ref is stored and used for broadcast notifications
+        when no user-specific link exists. Returns 409 if no active Slack integration
+        is found. Requires x-tenant-id header and tenant_admin or tenant_owner role.
+      parameters:
+      - description: request body
+        in: body
+        name: body
+        required: true
+        schema:
+          type: object
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            additionalProperties: true
+            type: object
+        "400":
+          description: Bad Request
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+        "401":
+          description: Unauthorized
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+        "409":
+          description: Conflict
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+        "500":
+          description: Internal Server Error
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+      security:
+      - UserID: []
+      - TenantID: []
+      - TenantRoles: []
+      summary: Set Slack default channel
+      tags:
+      - integrations
+  /api/v1/tenant/integrations/slack/install:
+    post:
+      consumes:
+      - application/json
+      description: Generates a Slack OAuth URL with an HMAC-signed state token and
+        redirects the caller to Slack's authorization page. Returns 409 if Slack is
+        already installed for the tenant. Requires x-tenant-id and x-user-id headers
+        and tenant_admin or tenant_owner role.
+      produces:
+      - application/json
+      responses:
+        "302":
+          description: redirects to Slack OAuth URL
+        "401":
+          description: Unauthorized
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+        "409":
+          description: Conflict
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+        "500":
+          description: Internal Server Error
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+      security:
+      - UserID: []
+      - TenantID: []
+      - TenantRoles: []
+      summary: Start Slack OAuth installation
+      tags:
+      - integrations
+  /api/v1/tenant/integrations/teams:
+    delete:
+      consumes:
+      - application/json
+      description: Revokes the tenant's Teams integration, cancels pending deliveries,
+        and marks the integration as revoked. Returns 409 if no active Teams integration
+        exists. Emits AL-5 audit event on success. Requires x-tenant-id and x-user-id
+        headers and tenant_admin or tenant_owner role.
+      produces:
+      - application/json
+      responses:
+        "204":
+          description: no content
+        "401":
+          description: Unauthorized
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+        "409":
+          description: Conflict
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+        "500":
+          description: Internal Server Error
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+      security:
+      - UserID: []
+      - TenantID: []
+      - TenantRoles: []
+      summary: Uninstall Teams integration
+      tags:
+      - integrations
+  /api/v1/tenant/integrations/teams/default-channel:
+    put:
+      consumes:
+      - application/json
+      description: Sets the default Microsoft Teams channel reference for the tenant's
+        Teams integration. The channel_ref is stored and used for broadcast notifications
+        when no user-specific conversation reference exists. Returns 409 if no active
+        Teams integration is found. Requires x-tenant-id header and tenant_admin or
+        tenant_owner role.
+      parameters:
+      - description: request body
+        in: body
+        name: body
+        required: true
+        schema:
+          type: object
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            additionalProperties: true
+            type: object
+        "400":
+          description: Bad Request
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+        "401":
+          description: Unauthorized
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+        "409":
+          description: Conflict
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+        "500":
+          description: Internal Server Error
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+      security:
+      - UserID: []
+      - TenantID: []
+      - TenantRoles: []
+      summary: Set Teams default channel
+      tags:
+      - integrations
+  /api/v1/tenant/integrations/teams/install:
+    post:
+      consumes:
+      - application/json
+      description: Generates a Teams admin consent URL with an HMAC-signed state token
+        and redirects the caller to the Microsoft identity platform. Returns 409 if
+        Teams is already installed for the tenant. Requires x-tenant-id and x-user-id
+        headers and tenant_admin or tenant_owner role.
+      produces:
+      - application/json
+      responses:
+        "302":
+          description: redirects to Teams OAuth URL
+        "401":
+          description: Unauthorized
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+        "409":
+          description: Conflict
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+        "500":
+          description: Internal Server Error
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+      security:
+      - UserID: []
+      - TenantID: []
+      - TenantRoles: []
+      summary: Start Microsoft Teams OAuth installation
+      tags:
+      - integrations
+  /api/v1/tenant/notification-settings:
+    get:
+      consumes:
+      - application/json
+      description: Returns the current notification settings for the tenant, including
+        allowed delivery channels and external content level. Requires x-tenant-id
+        header and tenant_admin or tenant_owner role.
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            additionalProperties: true
+            type: object
+        "401":
+          description: Unauthorized
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+        "500":
+          description: Internal Server Error
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+      security:
+      - UserID: []
+      - TenantID: []
+      - TenantRoles: []
+      summary: Get tenant notification settings
+      tags:
+      - settings
+    put:
+      consumes:
+      - application/json
+      description: Updates the tenant's allowed delivery channels and external content
+        level. Optimistic concurrency via record_version — returns 409 if stale. in_app
+        must always be included in allowed_channels. Emits AL-5 audit event on success.
+        Requires x-tenant-id, x-user-id headers and tenant_admin or tenant_owner role.
+      parameters:
+      - description: request body
+        in: body
+        name: body
+        required: true
+        schema:
+          type: object
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            additionalProperties: true
+            type: object
+        "400":
+          description: Bad Request
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+        "401":
+          description: Unauthorized
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+        "409":
+          description: Conflict
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+        "500":
+          description: Internal Server Error
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+      security:
+      - UserID: []
+      - TenantID: []
+      - TenantRoles: []
+      summary: Update tenant notification settings
+      tags:
+      - settings
+  /api/v1/tenant/users/{id}/delivery-status:
+    get:
+      consumes:
+      - application/json
+      description: 'Returns the notification delivery channel status for the specified
+        user within the tenant: email (ok/suppressed/none), active push device count,
+        and Slack/Teams chat-link status. Calls User Profile service to resolve the
+        email address. Requires x-tenant-id header and tenant_admin or tenant_owner
+        role.'
+      parameters:
+      - description: Target user UUID
+        in: path
+        name: id
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            additionalProperties: true
+            type: object
+        "400":
+          description: Bad Request
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+        "401":
+          description: Unauthorized
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+        "500":
+          description: Internal Server Error
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+        "503":
+          description: Service Unavailable
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+      security:
+      - UserID: []
+      - TenantID: []
+      - TenantRoles: []
+      summary: Get delivery status for a user
+      tags:
+      - integrations
+  /healthz:
+    get:
+      description: Always returns 200 {"status":"ok"} as long as the process is alive.
+        Kubernetes uses this probe to decide whether to restart the pod — dependency
+        outages are not checked here.
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+        "503":
+          description: Service Unavailable
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+      summary: Liveness check
+      tags:
+      - infra
+  /hooks/slack/events:
+    post:
+      consumes:
+      - application/json
+      description: Receives Slack Events API payloads. Verifies the HMAC-SHA256 signature
+        using X-Slack-Signature and X-Slack-Request-Timestamp headers. Handles URL
+        verification challenges, app_uninstalled and tokens_revoked events. All other
+        event types are acknowledged with 200 to meet Slack's 3-second response requirement.
+        No gateway auth.
+      parameters:
+      - description: Unix timestamp from Slack
+        in: header
+        name: X-Slack-Request-Timestamp
+        required: true
+        type: string
+      - description: v0=HMAC-SHA256 signature from Slack
+        in: header
+        name: X-Slack-Signature
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            additionalProperties: true
+            type: object
+        "400":
+          description: Bad Request
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+        "403":
+          description: Forbidden
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+      summary: Slack Events API webhook
+      tags:
+      - callbacks
+  /hooks/teams/messages:
+    post:
+      consumes:
+      - application/json
+      description: Receives Microsoft Teams Bot Framework activity payloads. Validates
+        the Bearer JWT (RS256, iss=api.botframework.com). For conversationUpdate activities,
+        stores the ConversationReference in chat_user_links so the dispatcher can
+        send proactive messages. Always returns 200 — Bot Framework retries on non-200.
+        No gateway auth.
+      parameters:
+      - description: Bearer token from Bot Framework
+        in: header
+        name: Authorization
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            additionalProperties: true
+            type: object
+        "401":
+          description: Unauthorized
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+      summary: Teams Bot Framework webhook
+      tags:
+      - callbacks
+  /integrations/slack/callback:
+    get:
+      consumes:
+      - application/json
+      description: Handles the Slack OAuth redirect after user consent. Verifies the
+        HMAC state token, exchanges the authorization code for a bot token, stores
+        credentials in OpenBao, and redirects to the settings page. No gateway auth
+        — identity is proven by the HMAC-signed state parameter. Emits AL-5 audit
+        event on success.
+      parameters:
+      - description: Slack authorization code
+        in: query
+        name: code
+        type: string
+      - description: HMAC-signed state token
+        in: query
+        name: state
+        type: string
+      - description: Error from Slack (e.g. access_denied)
+        in: query
+        name: error
+        type: string
+      produces:
+      - application/json
+      responses:
+        "302":
+          description: redirects to settings page
+        "400":
+          description: Bad Request
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+        "409":
+          description: Conflict
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+        "500":
+          description: Internal Server Error
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+        "502":
+          description: Bad Gateway
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+      summary: Slack OAuth callback
+      tags:
+      - integrations
+  /integrations/teams/callback:
+    get:
+      consumes:
+      - application/json
+      description: Handles the Teams admin consent redirect. Verifies the HMAC state
+        token, records the Entra tenant ID, and redirects to the settings page. If
+        admin_consent is not "True" the install is counted as failed. No gateway auth
+        — identity is proven by the HMAC-signed state parameter. Emits AL-5 audit
+        event on successful consent.
+      parameters:
+      - description: HMAC-signed state token
+        in: query
+        name: state
+        type: string
+      - description: Entra tenant ID returned by Microsoft
+        in: query
+        name: tenant
+        type: string
+      - description: True if admin consent was granted
+        in: query
+        name: admin_consent
+        type: string
+      produces:
+      - application/json
+      responses:
+        "302":
+          description: redirects to settings page
+        "400":
+          description: Bad Request
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+        "409":
+          description: Conflict
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+        "500":
+          description: Internal Server Error
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+      summary: Microsoft Teams OAuth callback
+      tags:
+      - integrations
+  /internal/v1/notifications/system:
+    post:
+      consumes:
+      - application/json
+      description: Sends a system-triggered notification to one or more recipients
+        within a tenant. The type_code must be a registered system-send type in the
+        catalog. Admission is controlled by Istio AuthorizationPolicy (notification-jobs
+        service account only) — no JWT check is performed by this handler. Requires
+        x-user-id header identifying the calling service.
+      parameters:
+      - description: request body
+        in: body
+        name: body
+        required: true
+        schema:
+          type: object
+      produces:
+      - application/json
+      responses:
+        "202":
+          description: Accepted
+          schema:
+            additionalProperties: true
+            type: object
+        "400":
+          description: Bad Request
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+        "500":
+          description: Internal Server Error
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+      security:
+      - UserID: []
+      summary: Send a system notification
+      tags:
+      - internal
+  /readyz:
+    get:
+      description: Returns 200 when the service is ready to accept traffic. Returns
+        503 while the lifecycle drainer is active or when the Postgres pool is unhealthy.
+        Kubernetes removes the pod from load-balancing on 503.
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+        "503":
+          description: Service Unavailable
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+      summary: Readiness check
+      tags:
+      - infra
 tags:
 - description: In-app inbox — list, unread count, mark read, archive (U-1, U-3–U-6)
   name: inbox
 - description: Push device registration — register and deactivate FCM tokens (U-7, U-8)
   name: push
-- description: Channel status and chat-link management (U-9–U-12)
-  name: channels
+- description: "Caller's own channels and Slack/Teams chat-link management (U-9–U-12)"
+  name: me
 - description: Notification type catalog for the preference UI (A-1)
   name: catalog
 - description: Tenant notification settings and delivery status (T-1, T-2, T-12)
@@ -34,19 +1454,25 @@ tags:
   name: operator
 - description: Mesh-only system-send — notification-jobs SA only via Istio (I-1)
   name: internal
+- description: Health probes and AsyncAPI spec (unauthenticated)
+  name: infra
 securityDefinitions:
-  UserID:
-    type: apiKey
-    name: x-user-id
-    in: header
-    description: Authenticated user UUID injected by the gateway (API-1).
   TenantID:
-    type: apiKey
+    description: Tenant UUID injected by the API gateway. Binds `app.tenant_id` GUC
+      transaction-locally (RLS-1).
+    in: header
     name: x-tenant-id
-    in: header
-    description: Tenant UUID injected by the gateway; sets the RLS context (RLS-1).
-  TenantRoles:
     type: apiKey
-    name: x-tenant-roles
+  TenantRoles:
+    description: Comma-separated tenant-role list injected by the API gateway. Tenant-admin
+      routes require `tenant_admin` or `tenant_owner`; operator routes require `platform_operator`.
     in: header
-    description: Comma-separated tenant roles injected by the gateway.
+    name: x-tenant-roles
+    type: apiKey
+  UserID:
+    description: Authenticated user UUID injected by the API gateway (required on
+      all /api/v1/* routes).
+    in: header
+    name: x-user-id
+    type: apiKey
+swagger: "2.0"

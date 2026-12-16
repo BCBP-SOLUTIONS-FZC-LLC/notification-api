@@ -141,7 +141,11 @@ func run() int {
 
 	lc := newLifecycle()
 	r := gin.New()
-	routes.Register(r, h, routes.Config{GincommonConfig: ginCfg})
+	routes.Register(r, h, routes.Config{
+		GincommonConfig:           ginCfg,
+		DocsEnabled:               cfg.DocsEnabled,
+		NotificationJobsPrincipal: cfg.NotificationJobsPrincipal,
+	})
 
 	// Health probes (§13.1). /readyz fails while draining and when the DB is
 	// unhealthy; /healthz is always up (notification-api has no background
@@ -234,3 +238,27 @@ func run() int {
 	log.Info("shutdown complete", map[string]any{"exit": exit})
 	return exit
 }
+
+// swaggerHealthz is an annotation-only stub for the inline /healthz handler.
+// The real handler lives as a closure inside run(); swag reads this stub.
+//
+// @Summary      Liveness check
+// @Description  Always returns 200 {"status":"ok"} as long as the process is alive. Kubernetes uses this probe to decide whether to restart the pod — dependency outages are not checked here.
+// @Tags         infra
+// @Produce      json
+// @Success      200  {object}  map[string]string
+// @Failure      503  {object}  map[string]string
+// @Router       /healthz [get]
+func swaggerHealthz() {} //nolint:deadcode,unused
+
+// swaggerReadyz is an annotation-only stub for the inline /readyz handler.
+// The real handler lives as a closure inside run(); swag reads this stub.
+//
+// @Summary      Readiness check
+// @Description  Returns 200 when the service is ready to accept traffic. Returns 503 while the lifecycle drainer is active or when the Postgres pool is unhealthy. Kubernetes removes the pod from load-balancing on 503.
+// @Tags         infra
+// @Produce      json
+// @Success      200  {object}  map[string]string
+// @Failure      503  {object}  map[string]string
+// @Router       /readyz [get]
+func swaggerReadyz() {} //nolint:deadcode,unused

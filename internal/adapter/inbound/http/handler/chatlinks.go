@@ -27,6 +27,22 @@ func validProvider(provider string) bool {
 }
 
 // Relink handles POST /api/v1/me/chat-links/:provider/relink (U-10).
+//
+// @Summary      Request a chat-link relink
+// @Description  Sets the caller's chat-link status to "matched" for the specified provider (slack or teams), signalling that the user wants to reconnect their chat identity. Returns 409 if the integration is not installed. Requires x-tenant-id and x-user-id headers.
+// @Tags         me
+// @Accept       json
+// @Produce      json
+// @Param        provider  path  string  true  "Chat provider (slack or teams)"
+// @Success      202  "accepted"
+// @Failure      400  {object}  map[string]string
+// @Failure      401  {object}  map[string]string
+// @Failure      409  {object}  map[string]string
+// @Failure      500  {object}  map[string]string
+// @Security     UserID
+// @Security     TenantID
+// @Security     TenantRoles
+// @Router       /api/v1/me/chat-links/{provider}/relink [post]
 func (h *ChatLinksHandler) Relink(c *gin.Context) {
 	tenantID := middleware.TenantID(c)
 	userID := middleware.UserID(c)
@@ -67,6 +83,22 @@ func (h *ChatLinksHandler) Relink(c *gin.Context) {
 }
 
 // Confirm handles POST /api/v1/me/chat-links/:provider/confirm (U-11).
+//
+// @Summary      Confirm a chat-link
+// @Description  Advances the caller's chat-link status from "matched" to "confirmed" for the specified provider (slack or teams). Returns 409 if no matched link exists. Requires x-tenant-id and x-user-id headers.
+// @Tags         me
+// @Accept       json
+// @Produce      json
+// @Param        provider  path  string  true  "Chat provider (slack or teams)"
+// @Success      200  {object}  map[string]interface{}
+// @Failure      400  {object}  map[string]string
+// @Failure      401  {object}  map[string]string
+// @Failure      409  {object}  map[string]string
+// @Failure      500  {object}  map[string]string
+// @Security     UserID
+// @Security     TenantID
+// @Security     TenantRoles
+// @Router       /api/v1/me/chat-links/{provider}/confirm [post]
 func (h *ChatLinksHandler) Confirm(c *gin.Context) {
 	tenantID := middleware.TenantID(c)
 	userID := middleware.UserID(c)
@@ -117,6 +149,21 @@ func (h *ChatLinksHandler) Confirm(c *gin.Context) {
 }
 
 // Unlink handles DELETE /api/v1/me/chat-links/:provider (U-12).
+//
+// @Summary      Unlink a chat provider
+// @Description  Sets the caller's chat-link status to "unlinked" for the specified provider (slack or teams). Idempotent — returns 204 even if no active integration or link exists. Requires x-tenant-id and x-user-id headers.
+// @Tags         me
+// @Accept       json
+// @Produce      json
+// @Param        provider  path  string  true  "Chat provider (slack or teams)"
+// @Success      204  "no content"
+// @Failure      400  {object}  map[string]string
+// @Failure      401  {object}  map[string]string
+// @Failure      500  {object}  map[string]string
+// @Security     UserID
+// @Security     TenantID
+// @Security     TenantRoles
+// @Router       /api/v1/me/chat-links/{provider} [delete]
 func (h *ChatLinksHandler) Unlink(c *gin.Context) {
 	tenantID := middleware.TenantID(c)
 	userID := middleware.UserID(c)

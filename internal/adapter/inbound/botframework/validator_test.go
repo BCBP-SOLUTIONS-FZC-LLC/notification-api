@@ -20,7 +20,7 @@ import (
 // ── pure function tests ────────────────────────────────────────────────────
 
 func TestNewValidator_ReturnsNonNil(t *testing.T) {
-	v := NewValidator("test-bot-app-id")
+	v := NewValidator("test-bot-app-id", "")
 	require.NotNil(t, v)
 	assert.Equal(t, "test-bot-app-id", v.botAppID)
 	assert.Empty(t, v.keys)
@@ -116,7 +116,7 @@ func TestValidateToken_ValidJWT_ReturnsNil(t *testing.T) {
 		_, _ = w.Write(jwksData)
 	})
 
-	v := NewValidator(botAppID)
+	v := NewValidator(botAppID, "")
 	v.httpClient = &http.Client{Transport: &mockTransport{handler: mux}}
 
 	// Pre-load the key directly (simulate refreshKeys result) so ValidateToken
@@ -139,7 +139,7 @@ func TestValidateToken_ExpiredJWT_ReturnsError(t *testing.T) {
 	const kid = "key-id"
 	const botAppID = "my-bot-app-id"
 
-	v := NewValidator(botAppID)
+	v := NewValidator(botAppID, "")
 	v.mu.Lock()
 	v.keys[kid] = &privateKey.PublicKey
 	v.fetchedAt = time.Now()
@@ -159,7 +159,7 @@ func TestValidateToken_WrongAudience_ReturnsError(t *testing.T) {
 	const kid = "key-id"
 	const botAppID = "my-bot-app-id"
 
-	v := NewValidator(botAppID)
+	v := NewValidator(botAppID, "")
 	v.mu.Lock()
 	v.keys[kid] = &privateKey.PublicKey
 	v.fetchedAt = time.Now()
@@ -178,7 +178,7 @@ func TestValidateToken_WrongIssuer_ReturnsError(t *testing.T) {
 	const kid = "key-id"
 	const botAppID = "my-bot-app-id"
 
-	v := NewValidator(botAppID)
+	v := NewValidator(botAppID, "")
 	v.mu.Lock()
 	v.keys[kid] = &privateKey.PublicKey
 	v.fetchedAt = time.Now()
@@ -210,7 +210,7 @@ func TestValidateToken_KidNotCached_RefreshesAndValidates(t *testing.T) {
 		}
 	})
 
-	v := NewValidator(botAppID)
+	v := NewValidator(botAppID, "")
 	v.httpClient = &http.Client{Transport: &mockTransport{handler: mux}}
 	// Cache is empty — kid not found → triggers refreshKeys
 
@@ -223,14 +223,14 @@ func TestValidateToken_KidNotCached_RefreshesAndValidates(t *testing.T) {
 
 // CB-2-JWT-06: completely malformed token string → parse error
 func TestValidateToken_MalformedToken_ReturnsError(t *testing.T) {
-	v := NewValidator("bot-app-id")
+	v := NewValidator("bot-app-id", "")
 	err := v.ValidateToken(context.Background(), "not.a.jwt")
 	assert.Error(t, err, "malformed JSON must return error")
 }
 
 // CB-2-JWT-07: empty token → missing kid header
 func TestValidateToken_EmptyToken_ReturnsError(t *testing.T) {
-	v := NewValidator("bot-app-id")
+	v := NewValidator("bot-app-id", "")
 	err := v.ValidateToken(context.Background(), "")
 	assert.Error(t, err, "malformed JSON must return error")
 }
@@ -243,7 +243,7 @@ func TestFetchJWKSURI_ValidResponse_ReturnsURI(t *testing.T) {
 	}))
 	defer srv.Close()
 
-	v := NewValidator("bot-app")
+	v := NewValidator("bot-app", "")
 	// Temporarily redirect openIDConfigURL calls to the test server
 	v.httpClient = &http.Client{Transport: &mockTransport{
 		handler: http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
@@ -257,7 +257,7 @@ func TestFetchJWKSURI_ValidResponse_ReturnsURI(t *testing.T) {
 }
 
 func TestFetchJWKSURI_EmptyJWKSURI_ReturnsError(t *testing.T) {
-	v := NewValidator("bot-app")
+	v := NewValidator("bot-app", "")
 	v.httpClient = &http.Client{Transport: &mockTransport{
 		handler: http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 			_ = json.NewEncoder(w).Encode(map[string]string{"jwks_uri": ""}) // empty
@@ -268,7 +268,7 @@ func TestFetchJWKSURI_EmptyJWKSURI_ReturnsError(t *testing.T) {
 }
 
 func TestFetchJWKSURI_NetworkError_ReturnsError(t *testing.T) {
-	v := NewValidator("bot-app")
+	v := NewValidator("bot-app", "")
 	v.httpClient = &http.Client{Transport: &mockTransport{
 		handler: http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 			_, _ = w.Write([]byte(`{bad json`))
@@ -287,7 +287,7 @@ func TestRefreshKeys_ValidJWKS_PopulatesCache(t *testing.T) {
 	const kid = "cache-key"
 	jwksData := buildJWKS(kid, &privateKey.PublicKey)
 
-	v := NewValidator("bot-app")
+	v := NewValidator("bot-app", "")
 	v.httpClient = &http.Client{Transport: &mockTransport{
 		handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			if r.URL.Path == "/jwks" {

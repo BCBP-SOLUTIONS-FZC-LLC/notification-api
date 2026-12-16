@@ -32,6 +32,19 @@ func NewSettingsHandler(pool *pgcommon.Pool, auditClient *auditlog.Client) *Sett
 }
 
 // Get handles GET /api/v1/tenant/notification-settings (T-1).
+//
+// @Summary      Get tenant notification settings
+// @Description  Returns the current notification settings for the tenant, including allowed delivery channels and external content level. Requires x-tenant-id header and tenant_admin or tenant_owner role.
+// @Tags         settings
+// @Accept       json
+// @Produce      json
+// @Success      200  {object}  map[string]interface{}
+// @Failure      401  {object}  map[string]string
+// @Failure      500  {object}  map[string]string
+// @Security     UserID
+// @Security     TenantID
+// @Security     TenantRoles
+// @Router       /api/v1/tenant/notification-settings [get]
 func (h *SettingsHandler) Get(c *gin.Context) {
 	tenantID := middleware.TenantID(c)
 	if tenantID == "" {
@@ -61,6 +74,22 @@ func (h *SettingsHandler) Get(c *gin.Context) {
 }
 
 // Update handles PUT /api/v1/tenant/notification-settings (T-2).
+//
+// @Summary      Update tenant notification settings
+// @Description  Updates the tenant's allowed delivery channels and external content level. Optimistic concurrency via record_version — returns 409 if stale. in_app must always be included in allowed_channels. Emits AL-5 audit event on success. Requires x-tenant-id, x-user-id headers and tenant_admin or tenant_owner role.
+// @Tags         settings
+// @Accept       json
+// @Produce      json
+// @Param        body  body  object  true  "request body"
+// @Success      200  {object}  map[string]interface{}
+// @Failure      400  {object}  map[string]string
+// @Failure      401  {object}  map[string]string
+// @Failure      409  {object}  map[string]string
+// @Failure      500  {object}  map[string]string
+// @Security     UserID
+// @Security     TenantID
+// @Security     TenantRoles
+// @Router       /api/v1/tenant/notification-settings [put]
 func (h *SettingsHandler) Update(c *gin.Context) {
 	tenantID := middleware.TenantID(c)
 	userID := middleware.UserID(c)

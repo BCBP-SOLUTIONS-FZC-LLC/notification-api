@@ -28,6 +28,22 @@ func NewPushDeviceHandler(pool *pgcommon.Pool) *PushDeviceHandler {
 var validPlatforms = map[string]bool{"android": true, "ios": true, "web": true}
 
 // Register handles POST /api/v1/push-devices (U-7).
+//
+// @Summary      Register a push device token
+// @Description  Registers or updates an FCM push device token for the authenticated user. If the token already exists it is upserted (returns 200); a new token returns 201. Platform must be android, ios, or web. Requires x-tenant-id and x-user-id headers.
+// @Tags         push
+// @Accept       json
+// @Produce      json
+// @Param        body  body  object  true  "request body"
+// @Success      200  {object}  map[string]interface{}
+// @Success      201  {object}  map[string]interface{}
+// @Failure      400  {object}  map[string]string
+// @Failure      401  {object}  map[string]string
+// @Failure      500  {object}  map[string]string
+// @Security     UserID
+// @Security     TenantID
+// @Security     TenantRoles
+// @Router       /api/v1/push-devices [post]
 func (h *PushDeviceHandler) Register(c *gin.Context) {
 	tenantID := middleware.TenantID(c)
 	userID := middleware.UserID(c)
@@ -82,6 +98,21 @@ func (h *PushDeviceHandler) Register(c *gin.Context) {
 }
 
 // Remove handles DELETE /api/v1/push-devices/:id (U-8).
+//
+// @Summary      Deactivate a push device token
+// @Description  Deactivates the specified push device token for the authenticated user. The device will no longer receive push notifications. Idempotent — returns 204 even if the device was already inactive. Requires x-tenant-id and x-user-id headers.
+// @Tags         push
+// @Accept       json
+// @Produce      json
+// @Param        id  path  string  true  "Push device UUID"
+// @Success      204  "no content"
+// @Failure      400  {object}  map[string]string
+// @Failure      401  {object}  map[string]string
+// @Failure      500  {object}  map[string]string
+// @Security     UserID
+// @Security     TenantID
+// @Security     TenantRoles
+// @Router       /api/v1/push-devices/{id} [delete]
 func (h *PushDeviceHandler) Remove(c *gin.Context) {
 	tenantID := middleware.TenantID(c)
 	userID := middleware.UserID(c)

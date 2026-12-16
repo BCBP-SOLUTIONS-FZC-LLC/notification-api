@@ -23,28 +23,36 @@ import (
 )
 
 const (
-	openIDConfigURL = "https://login.botframework.com/v1/.well-known/openidconfiguration"
-	expectedIssuer  = "https://api.botframework.com"
-	keysCacheTTL    = time.Hour
-	httpTimeout     = 10 * time.Second
+	defaultOpenIDConfigURL = "https://login.botframework.com/v1/.well-known/openidconfiguration"
+	expectedIssuer         = "https://api.botframework.com"
+	keysCacheTTL           = time.Hour
+	httpTimeout            = 10 * time.Second
 )
 
 // Validator authenticates Bot Framework JWTs from the Authorization header.
 // Keys are fetched on demand and cached for 1 hour.
 type Validator struct {
-	botAppID   string
-	mu         sync.RWMutex
-	keys       map[string]*rsa.PublicKey
-	fetchedAt  time.Time
-	httpClient *http.Client
+	botAppID        string
+	openIDConfigURL string // overridable for local mock testing
+	mu              sync.RWMutex
+	keys            map[string]*rsa.PublicKey
+	fetchedAt       time.Time
+	httpClient      *http.Client
 }
 
-// NewValidator returns a Validator for the given bot app ID (cfg.TeamsBotAppID).
-func NewValidator(botAppID string) *Validator {
+// NewValidator returns a Validator for the given bot app ID.
+// openIDConfigURLOverride is optional — when empty the real Bot Framework
+// OpenID config URL is used. Set it to a Mockoon/WireMock URL for local testing.
+func NewValidator(botAppID, openIDConfigURLOverride string) *Validator {
+	url := defaultOpenIDConfigURL
+	if openIDConfigURLOverride != "" {
+		url = openIDConfigURLOverride
+	}
 	return &Validator{
-		botAppID:   botAppID,
-		keys:       make(map[string]*rsa.PublicKey),
-		httpClient: &http.Client{Timeout: httpTimeout},
+		botAppID:        botAppID,
+		openIDConfigURL: url,
+		keys:            make(map[string]*rsa.PublicKey),
+		httpClient:      &http.Client{Timeout: httpTimeout},
 	}
 }
 
@@ -160,7 +168,7 @@ func (v *Validator) refreshKeys(ctx context.Context) error {
 
 // fetchJWKSURI retrieves the JWKS URI from the Bot Framework OpenID config.
 func (v *Validator) fetchJWKSURI(ctx context.Context) (string, error) {
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, openIDConfigURL, nil)
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, v.openIDConfigURL, nil)
 	if err != nil {
 		return "", err
 	}

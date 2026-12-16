@@ -41,6 +41,20 @@ func NewChannelsHandler(pool *pgcommon.Pool, upClient *userprofile.Client, hashe
 }
 
 // Channels handles GET /api/v1/me/channels (U-9).
+//
+// @Summary      Get caller's notification channel status
+// @Description  Returns the current delivery channel status for the authenticated user: email (verified/suppressed/none), active push devices, and Slack/Teams chat-link status (confirmed/matched/unlinked/unavailable/not_installed). Calls User Profile service to resolve the email address. Requires x-tenant-id and x-user-id headers.
+// @Tags         me
+// @Accept       json
+// @Produce      json
+// @Success      200  {object}  map[string]interface{}
+// @Failure      401  {object}  map[string]string
+// @Failure      500  {object}  map[string]string
+// @Failure      503  {object}  map[string]string
+// @Security     UserID
+// @Security     TenantID
+// @Security     TenantRoles
+// @Router       /api/v1/me/channels [get]
 func (h *ChannelsHandler) Channels(c *gin.Context) {
 	tenantID := middleware.TenantID(c)
 	userID := middleware.UserID(c)

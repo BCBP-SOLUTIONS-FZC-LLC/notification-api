@@ -22,6 +22,18 @@ func NewSlackCallbackHandler(svc port.SlackService) *SlackCallbackHandler {
 // HandleEvent handles POST /hooks/slack/events (CB-1).
 // No JWT — identity is verified via Slack HMAC-SHA256 signature.
 // All event types (including unhandled) return 200 to satisfy Slack's 3-second deadline.
+//
+// @Summary      Slack Events API webhook
+// @Description  Receives Slack Events API payloads. Verifies the HMAC-SHA256 signature using X-Slack-Signature and X-Slack-Request-Timestamp headers. Handles URL verification challenges, app_uninstalled and tokens_revoked events. All other event types are acknowledged with 200 to meet Slack's 3-second response requirement. No gateway auth.
+// @Tags         callbacks
+// @Accept       json
+// @Produce      json
+// @Param        X-Slack-Request-Timestamp  header  string  true  "Unix timestamp from Slack"
+// @Param        X-Slack-Signature          header  string  true  "v0=HMAC-SHA256 signature from Slack"
+// @Success      200  {object}  map[string]interface{}
+// @Failure      400  {object}  map[string]string
+// @Failure      403  {object}  map[string]string
+// @Router       /hooks/slack/events [post]
 func (h *SlackCallbackHandler) HandleEvent(c *gin.Context) {
 	timestamp := c.GetHeader("X-Slack-Request-Timestamp")
 	signature := c.GetHeader("X-Slack-Signature")

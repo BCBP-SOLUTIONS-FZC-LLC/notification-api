@@ -94,23 +94,25 @@ func (s *TeamsService) InstallURL(ctx context.Context, tenantID, userID string) 
 
 // HandleCallback validates the state token and inserts the chat_integrations row.
 // adminConsent is "True" when the admin granted consent; any other value means denial.
-func (s *TeamsService) HandleCallback(ctx context.Context, state, entraTeamID, adminConsent string) (redirectURL string, err error) {
+func (s *TeamsService) HandleCallback(ctx context.Context, state, entraTeamID, adminConsent string) (redirectURL, tenantID, installerID string, err error) {
 	// 1. Consume the state token (single-use DEL regardless of consent outcome).
 	key := teamsStateKeyPrefix + state
 	tenantUserRaw, err := s.rdb.GetDel(ctx, key).Result()
 	if err == redis.Nil {
-		return "", fmt.Errorf("invalid_state")
+		return "", "", "", fmt.Errorf("invalid_state")
 	}
 	if err != nil {
-		return "", fmt.Errorf("state lookup: %w", err)
+		return "", "", "", fmt.Errorf("state lookup: %w", err)
 	}
 
 	// Parse both tenant ID and installer user ID from the stored value.
-	tenantID, installerUserID, _ := parseTenantUser(tenantUserRaw)
-	installerID, _ := uuid.Parse(installerUserID)
+	var installerUserID string
+	tenantID, installerUserID, _ = parseTenantUser(tenantUserRaw)
+	installerUUID, _ := uuid.Parse(installerUserID)
+	installerID = installerUUID.String()
 
 	if adminConsent != "True" {
-		return s.cfg.AppBaseURL + "/settings/integrations?teams=consent_denied", nil
+		return s.cfg.AppBaseURL + "/settings/integrations?teams=consent_denied", tenantID, installerID, nil
 	}
 
 	tID, _ := uuid.Parse(tenantID)
@@ -120,18 +122,17 @@ func (s *TeamsService) HandleCallback(ctx context.Context, state, entraTeamID, a
 		Provider:         "teams",
 		ExternalTenantID: entraTeamID,
 		State:            "active",
-		InstalledBy:      installerID,
+		InstalledBy:      installerUUID,
 	}
 
 	gucCtx := pgcommon.WithGUCSet(ctx, pgcomdomain.GUCSet{TenantID: tenantID})
-	err = s.tx.RunInTx(gucCtx, func(ctx context.Context, tx pgcommon.Tx) error {
+	if err = s.tx.RunInTx(gucCtx, func(ctx context.Context, tx pgcommon.Tx) error {
 		return s.chatRepo.InsertIntegration(ctx, tx, ci)
-	})
-	if err != nil {
-		return "", err
+	}); err != nil {
+		return "", tenantID, installerID, err
 	}
 
-	return s.cfg.AppBaseURL + "/settings/integrations?teams=installed", nil
+	return s.cfg.AppBaseURL + "/settings/integrations?teams=installed", tenantID, installerID, nil
 }
 
 // Uninstall marks the Teams integration as revoked (T-11, admin-initiated).

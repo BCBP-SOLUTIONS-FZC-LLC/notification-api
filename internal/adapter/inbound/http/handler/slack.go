@@ -5,6 +5,8 @@ import (
 	"net/http"
 
 	"github.com/BCBP-SOLUTIONS-FZC-LLC/notification-api/internal/adapter/inbound/http/middleware"
+	"github.com/BCBP-SOLUTIONS-FZC-LLC/notification-api/internal/adapter/outbound/auditlog"
+	"github.com/BCBP-SOLUTIONS-FZC-LLC/notification-api/internal/adapter/outbound/logger"
 	"github.com/BCBP-SOLUTIONS-FZC-LLC/notification-api/internal/adapter/outbound/metrics"
 	"github.com/BCBP-SOLUTIONS-FZC-LLC/notification-api/internal/adapter/outbound/postgres"
 	domain "github.com/BCBP-SOLUTIONS-FZC-LLC/notification-api/internal/core/domain"
@@ -16,17 +18,31 @@ import (
 
 // SlackHandler covers T-3..T-7 (integrations list, install, callback, default channel, uninstall).
 type SlackHandler struct {
-	pool     *pgcommon.Pool
-	chatRepo *repo.ChatRepo
-	svc      port.SlackService
+	pool        *pgcommon.Pool
+	chatRepo    *repo.ChatRepo
+	svc         port.SlackService
+	auditClient *auditlog.Client
 }
 
 // NewSlackHandler creates a SlackHandler.
-func NewSlackHandler(pool *pgcommon.Pool, svc port.SlackService) *SlackHandler {
-	return &SlackHandler{pool: pool, chatRepo: &repo.ChatRepo{}, svc: svc}
+func NewSlackHandler(pool *pgcommon.Pool, svc port.SlackService, auditClient *auditlog.Client) *SlackHandler {
+	return &SlackHandler{pool: pool, chatRepo: &repo.ChatRepo{}, svc: svc, auditClient: auditClient}
 }
 
 // ListIntegrations handles GET /api/v1/tenant/integrations (T-3).
+//
+// @Summary      List tenant integrations
+// @Description  Returns the installation state for all supported chat integrations (Slack, Teams) for the tenant. Each entry includes state, installer, timestamps, and default channel reference. Requires x-tenant-id header and tenant_admin or tenant_owner role.
+// @Tags         integrations
+// @Accept       json
+// @Produce      json
+// @Success      200  {object}  map[string]interface{}
+// @Failure      401  {object}  map[string]string
+// @Failure      500  {object}  map[string]string
+// @Security     UserID
+// @Security     TenantID
+// @Security     TenantRoles
+// @Router       /api/v1/tenant/integrations [get]
 func (h *SlackHandler) ListIntegrations(c *gin.Context) {
 	tenantID := middleware.TenantID(c)
 	if tenantID == "" {
@@ -79,6 +95,20 @@ func (h *SlackHandler) ListIntegrations(c *gin.Context) {
 }
 
 // Install handles POST /api/v1/tenant/integrations/slack/install (T-4).
+//
+// @Summary      Start Slack OAuth installation
+// @Description  Generates a Slack OAuth URL with an HMAC-signed state token and redirects the caller to Slack's authorization page. Returns 409 if Slack is already installed for the tenant. Requires x-tenant-id and x-user-id headers and tenant_admin or tenant_owner role.
+// @Tags         integrations
+// @Accept       json
+// @Produce      json
+// @Success      302  "redirects to Slack OAuth URL"
+// @Failure      401  {object}  map[string]string
+// @Failure      409  {object}  map[string]string
+// @Failure      500  {object}  map[string]string
+// @Security     UserID
+// @Security     TenantID
+// @Security     TenantRoles
+// @Router       /api/v1/tenant/integrations/slack/install [post]
 func (h *SlackHandler) Install(c *gin.Context) {
 	tenantID := middleware.TenantID(c)
 	userID := middleware.UserID(c)
@@ -101,6 +131,21 @@ func (h *SlackHandler) Install(c *gin.Context) {
 
 // Callback handles GET /integrations/slack/callback (T-5).
 // No RequireAuth — identity is proven by the HMAC state token.
+//
+// @Summary      Slack OAuth callback
+// @Description  Handles the Slack OAuth redirect after user consent. Verifies the HMAC state token, exchanges the authorization code for a bot token, stores credentials in OpenBao, and redirects to the settings page. No gateway auth — identity is proven by the HMAC-signed state parameter. Emits AL-5 audit event on success.
+// @Tags         integrations
+// @Accept       json
+// @Produce      json
+// @Param        code   query  string  false  "Slack authorization code"
+// @Param        state  query  string  false  "HMAC-signed state token"
+// @Param        error  query  string  false  "Error from Slack (e.g. access_denied)"
+// @Success      302  "redirects to settings page"
+// @Failure      400  {object}  map[string]string
+// @Failure      409  {object}  map[string]string
+// @Failure      500  {object}  map[string]string
+// @Failure      502  {object}  map[string]string
+// @Router       /integrations/slack/callback [get]
 func (h *SlackHandler) Callback(c *gin.Context) {
 	if errParam := c.Query("error"); errParam != "" {
 		// User denied Slack consent.
@@ -112,7 +157,7 @@ func (h *SlackHandler) Callback(c *gin.Context) {
 	code := c.Query("code")
 	state := c.Query("state")
 
-	redirectURL, err := h.svc.HandleCallback(c.Request.Context(), state, code)
+	redirectURL, tenantID, installerID, err := h.svc.HandleCallback(c.Request.Context(), state, code)
 	if err != nil {
 		metrics.SlackInstall.WithLabelValues("failed").Inc()
 		switch err.Error() {
@@ -136,10 +181,34 @@ func (h *SlackHandler) Callback(c *gin.Context) {
 		return
 	}
 	metrics.SlackInstall.WithLabelValues("success").Inc()
+	// Best-effort AL-5 audit write for T-5. Fail-open: redirect is never gated on audit.
+	if h.auditClient != nil {
+		if auditErr := h.auditClient.WriteIntegrationInstalled(c.Request.Context(), "slack", tenantID, installerID); auditErr != nil {
+			logger.FromGin(c).Warn("audit log AL-5 failed for slack installed",
+				map[string]interface{}{"tenant_id": tenantID, "error": auditErr.Error()})
+			metrics.AuditLogFailures.Inc()
+		}
+	}
 	c.Redirect(http.StatusFound, redirectURL)
 }
 
 // SetDefaultChannel handles PUT /api/v1/tenant/integrations/slack/default-channel (T-6).
+//
+// @Summary      Set Slack default channel
+// @Description  Sets the default Slack channel reference for the tenant's Slack integration. The channel_ref is stored and used for broadcast notifications when no user-specific link exists. Returns 409 if no active Slack integration is found. Requires x-tenant-id header and tenant_admin or tenant_owner role.
+// @Tags         integrations
+// @Accept       json
+// @Produce      json
+// @Param        body  body  object  true  "request body"
+// @Success      200  {object}  map[string]interface{}
+// @Failure      400  {object}  map[string]string
+// @Failure      401  {object}  map[string]string
+// @Failure      409  {object}  map[string]string
+// @Failure      500  {object}  map[string]string
+// @Security     UserID
+// @Security     TenantID
+// @Security     TenantRoles
+// @Router       /api/v1/tenant/integrations/slack/default-channel [put]
 func (h *SlackHandler) SetDefaultChannel(c *gin.Context) {
 	tenantID := middleware.TenantID(c)
 	if tenantID == "" {
@@ -179,6 +248,20 @@ func (h *SlackHandler) SetDefaultChannel(c *gin.Context) {
 }
 
 // Uninstall handles DELETE /api/v1/tenant/integrations/slack (T-7).
+//
+// @Summary      Uninstall Slack integration
+// @Description  Revokes the tenant's Slack bot token at Slack, cancels pending deliveries, and marks the integration as revoked. Returns 409 if no active Slack integration exists. Emits AL-5 audit event on success. Requires x-tenant-id and x-user-id headers and tenant_admin or tenant_owner role.
+// @Tags         integrations
+// @Accept       json
+// @Produce      json
+// @Success      204  "no content"
+// @Failure      401  {object}  map[string]string
+// @Failure      409  {object}  map[string]string
+// @Failure      500  {object}  map[string]string
+// @Security     UserID
+// @Security     TenantID
+// @Security     TenantRoles
+// @Router       /api/v1/tenant/integrations/slack [delete]
 func (h *SlackHandler) Uninstall(c *gin.Context) {
 	tenantID := middleware.TenantID(c)
 	userID := middleware.UserID(c)
@@ -196,6 +279,14 @@ func (h *SlackHandler) Uninstall(c *gin.Context) {
 		}
 		problemJSON(c, http.StatusInternalServerError, "internal_error", err.Error())
 		return
+	}
+	// Best-effort AL-5 audit write for T-7. Fail-open: 204 never gated on audit.
+	if h.auditClient != nil {
+		if auditErr := h.auditClient.WriteIntegrationUninstalled(c.Request.Context(), "slack", tenantID, userID); auditErr != nil {
+			logger.FromGin(c).Warn("audit log AL-5 failed for slack uninstalled",
+				map[string]interface{}{"tenant_id": tenantID, "error": auditErr.Error()})
+			metrics.AuditLogFailures.Inc()
+		}
 	}
 	c.Status(http.StatusNoContent)
 }

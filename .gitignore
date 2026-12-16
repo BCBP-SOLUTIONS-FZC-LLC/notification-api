@@ -3,7 +3,7 @@
 #
 # Binaries for programs and plugins
 bin/
-server
+/server
 *.exe
 *.exe~
 *.dll
@@ -30,6 +30,10 @@ go.work.sum
 
 # env file
 .env
+
+# Private tokens and generated seed files
+.go_private_token
+.seed-ids
 
 # Editor/IDE
 # .idea/

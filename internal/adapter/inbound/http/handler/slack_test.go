@@ -8,7 +8,7 @@ import (
 )
 
 func newSlack() *SlackHandler {
-	return NewSlackHandler(nil, (*service.SlackService)(nil))
+	return NewSlackHandler(nil, (*service.SlackService)(nil), nil)
 }
 
 // TC-T3-01: ListIntegrations → 401 when tenantID is missing.

@@ -132,25 +132,27 @@ func (s *SlackService) InstallURL(ctx context.Context, tenantID, userID string) 
 // HandleCallback validates the OAuth state token, exchanges the code,
 // writes the token to OpenBao, and inserts the chat_integrations row.
 // Returns the redirect URL for the response.
-func (s *SlackService) HandleCallback(ctx context.Context, state, code string) (redirectURL string, err error) {
+func (s *SlackService) HandleCallback(ctx context.Context, state, code string) (redirectURL, tenantID, installerID string, err error) {
 	// 1. Consume the state token (single-use DEL).
 	key := slackStateKeyPrefix + state
 	tenantUserRaw, err := s.rdb.GetDel(ctx, key).Result()
 	if err == redis.Nil {
-		return "", fmt.Errorf("invalid_state")
+		return "", "", "", fmt.Errorf("invalid_state")
 	}
 	if err != nil {
-		return "", fmt.Errorf("state lookup: %w", err)
+		return "", "", "", fmt.Errorf("state lookup: %w", err)
 	}
 
 	// Parse both tenant ID and installer user ID from the stored value.
-	tenantID, installerUserID, _ := parseTenantUser(tenantUserRaw)
-	installerID, _ := uuid.Parse(installerUserID)
+	var installerUserID string
+	tenantID, installerUserID, _ = parseTenantUser(tenantUserRaw)
+	installerUUID, _ := uuid.Parse(installerUserID)
+	installerID = installerUUID.String()
 
 	// 2. Exchange code for a bot token.
 	resp, err := slackOAuthAccess(s.cfg.ClientID, s.cfg.ClientSecret, code, s.cfg.RedirectURI, s.cfg.tokenURL())
 	if err != nil {
-		return "", fmt.Errorf("slack_oauth_failed: %w", err)
+		return "", tenantID, installerID, fmt.Errorf("slack_oauth_failed: %w", err)
 	}
 
 	// 3. Write bot token to OpenBao.
@@ -158,7 +160,7 @@ func (s *SlackService) HandleCallback(ctx context.Context, state, code string) (
 	if err := s.openBao.WriteSecret(ctx, secretPath, map[string]any{
 		"bot_token": resp.AccessToken,
 	}); err != nil {
-		return "", fmt.Errorf("openbao_unavailable: %w", err)
+		return "", tenantID, installerID, fmt.Errorf("openbao_unavailable: %w", err)
 	}
 
 	// 4. Insert chat_integrations row.
@@ -170,18 +172,17 @@ func (s *SlackService) HandleCallback(ctx context.Context, state, code string) (
 		ExternalTenantID: resp.Team.ID,
 		SecretPath:       &secretPath,
 		State:            "active",
-		InstalledBy:      installerID,
+		InstalledBy:      installerUUID,
 	}
 
 	gucCtx := pgcommon.WithGUCSet(ctx, pgcomdomain.GUCSet{TenantID: tenantID})
-	err = s.tx.RunInTx(gucCtx, func(ctx context.Context, tx pgcommon.Tx) error {
+	if err = s.tx.RunInTx(gucCtx, func(ctx context.Context, tx pgcommon.Tx) error {
 		return s.chatRepo.InsertIntegration(ctx, tx, ci)
-	})
-	if err != nil {
-		return "", err
+	}); err != nil {
+		return "", tenantID, installerID, err
 	}
 
-	return s.cfg.AppBaseURL + "/settings/integrations?slack=installed", nil
+	return s.cfg.AppBaseURL + "/settings/integrations?slack=installed", tenantID, installerID, nil
 }
 
 // Revoke uninstalls Slack for the given platform tenant ID (T-7, admin-initiated).

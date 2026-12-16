@@ -8,7 +8,7 @@ import (
 )
 
 func newTeams() *TeamsHandler {
-	return NewTeamsHandler(nil, (*service.TeamsService)(nil))
+	return NewTeamsHandler(nil, (*service.TeamsService)(nil), nil)
 }
 
 // TC-T8-01: Install → 401 when tenantID is missing.

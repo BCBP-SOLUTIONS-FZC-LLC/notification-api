@@ -12,7 +12,7 @@ import (
 // used since the keys are pre-populated; no network calls are made during JWT
 // verification unless the key expires (which it won't within a test).
 func NewTestValidatorWithKey(botAppID, kid string, pub *rsa.PublicKey) *Validator {
-	v := NewValidator(botAppID)
+	v := NewValidator(botAppID, "")
 	v.mu.Lock()
 	v.keys[kid] = pub
 	v.fetchedAt = time.Now()

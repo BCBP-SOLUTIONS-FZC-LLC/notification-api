@@ -60,8 +60,8 @@ type stubSlackSvc struct {
 func (s *stubSlackSvc) InstallURL(_ context.Context, _, _ string) (string, error) {
 	return s.installURL, s.installErr
 }
-func (s *stubSlackSvc) HandleCallback(_ context.Context, _, _ string) (string, error) {
-	return s.callbackURL, s.callbackErr
+func (s *stubSlackSvc) HandleCallback(_ context.Context, _, _ string) (string, string, string, error) {
+	return s.callbackURL, "", "", s.callbackErr
 }
 func (s *stubSlackSvc) Revoke(_ context.Context, _, _ string) error          { return s.revokeErr }
 func (s *stubSlackSvc) RevokeByExternalID(_ context.Context, _ string) error { return nil }
@@ -80,8 +80,8 @@ type stubTeamsSvc struct {
 func (s *stubTeamsSvc) InstallURL(_ context.Context, _, _ string) (string, error) {
 	return s.installURL, s.installErr
 }
-func (s *stubTeamsSvc) HandleCallback(_ context.Context, _, _, _ string) (string, error) {
-	return s.callbackURL, s.callbackErr
+func (s *stubTeamsSvc) HandleCallback(_ context.Context, _, _, _ string) (string, string, string, error) {
+	return s.callbackURL, "", "", s.callbackErr
 }
 func (s *stubTeamsSvc) Uninstall(_ context.Context, _, _ string) error { return s.uninstallErr }
 
@@ -259,7 +259,7 @@ func TestInboxArchive_ServiceError_Returns500(t *testing.T) {
 // ── SlackHandler gap tests ────────────────────────────────────────────────
 
 func newSlackHandlerStub(svc port.SlackService) *SlackHandler {
-	return NewSlackHandler(nil, svc) // nil pool: handler won't use it in these tests
+	return NewSlackHandler(nil, svc, nil) // nil pool/auditClient: not used in these tests
 }
 
 // TC-T4-SUCCESS: Install → 302 redirect on success.
@@ -332,7 +332,7 @@ func TestSlackUninstall_NotInstalled_Returns404(t *testing.T) {
 // ── TeamsHandler gap tests ────────────────────────────────────────────────
 
 func newTeamsHandlerStub(svc port.TeamsService) *TeamsHandler {
-	return NewTeamsHandler(nil, svc)
+	return NewTeamsHandler(nil, svc, nil) // nil pool/auditClient: not used in these tests
 }
 
 // TC-T8-SUCCESS: Teams Install → 302 redirect.

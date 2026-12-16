@@ -23,6 +23,9 @@ func TestGetNotificationContext_Success_WithEmail(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		assert.Equal(t, http.MethodPost, r.Method)
 		assert.Contains(t, r.URL.Path, "users:notification-context")
+		assert.Equal(t, "notification-system", r.Header.Get("x-user-id"))
+		assert.Equal(t, "tenant-id", r.Header.Get("x-tenant-id"))
+		assert.Equal(t, "notification-system", r.Header.Get("x-tenant-roles"))
 		w.Header().Set("Content-Type", "application/json")
 		_ = json.NewEncoder(w).Encode(userprofile.NotificationContext{UserID: "uid", Email: &email})
 	}))

@@ -6,6 +6,9 @@ import (
 	"github.com/BCBP-SOLUTIONS-FZC-LLC/notification-api/internal/adapter/inbound/http/middleware"
 	gincommon "github.com/BCBP-SOLUTIONS-FZC-LLC/platform-gincommon/v2/pkg/gincommon"
 	"github.com/gin-gonic/gin"
+	swaggerFiles "github.com/swaggo/files"
+	ginSwagger "github.com/swaggo/gin-swagger"
+	"strings"
 )
 
 // Handlers bundles all handler instances so Register can wire them in one call.
@@ -30,6 +33,16 @@ type Config struct {
 	// GincommonConfig is passed to ObservabilityMiddlewares and ProtectedMiddlewares.
 	// It must include at minimum ServiceName, Domain, and Environment.
 	GincommonConfig gincommon.Config
+
+	// DocsEnabled registers Swagger UI at GET /swagger/index.html.
+	// Set via DOCS_ENABLED=true env var. Never enable in production.
+	DocsEnabled bool
+
+	// NotificationJobsPrincipal is the mTLS SPIFFE principal of the
+	// notification-jobs service account admitted to POST /internal/v1/notifications/system.
+	// Format: "cluster.local/ns/<namespace>/sa/notification-jobs".
+	// When empty (local dev without Istio) all callers are admitted.
+	NotificationJobsPrincipal string
 }
 
 // Register mounts all routes and middleware onto r.
@@ -164,12 +177,34 @@ func Register(r *gin.Engine, h Handlers, cfg Config) {
 	}
 
 	// ----------------------------------------------------------------
-	// /internal/v1 — mesh-only; Istio AuthorizationPolicy blocks all callers
-	// except notification-jobs SA. No JWT check at the application layer.
+	// /internal/v1 — mesh-only; primary gate is Istio AuthorizationPolicy.
+	// RequireInternalCaller adds a defence-in-depth XFCC principal check at
+	// the app layer: only the notification-jobs service account is admitted.
+	// When NotificationJobsPrincipal is empty (local dev without Istio) the
+	// check is skipped so the endpoint stays reachable.
 	// ----------------------------------------------------------------
 	internal := r.Group("/internal/v1", obs...)
+	internal.Use(middleware.RequireInternalCaller(cfg.NotificationJobsPrincipal))
 	{
 		internal.POST("/notifications/system", h.SystemSend.Send) // I-1
+	}
+
+	// Swagger UI — enabled only when DOCS_ENABLED=true (never in production).
+	// Mirrors iam-org-membership: intercept index.css → BCBP dark theme,
+	// swagger-initializer.js → tag-order-preserving plugin; all other paths
+	// fall through to gin-swagger's default handler.
+	if cfg.DocsEnabled {
+		stdSwagger := ginSwagger.WrapHandler(swaggerFiles.Handler)
+		r.GET("/swagger/*any", func(c *gin.Context) {
+			switch {
+			case strings.HasSuffix(c.Request.URL.Path, "/index.css"):
+				SwaggerThemeHandler(c)
+			case strings.HasSuffix(c.Request.URL.Path, "/swagger-initializer.js"):
+				SwaggerInitializerHandler(c)
+			default:
+				stdSwagger(c)
+			}
+		})
 	}
 
 	// AsyncAPI event contract — served unauthenticated for tooling and consumers.

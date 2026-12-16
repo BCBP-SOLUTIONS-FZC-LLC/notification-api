@@ -139,7 +139,7 @@ func TestAuditlog_WriteSuppressionRemoved_4xx_ReturnsError(t *testing.T) {
 	defer srv.Close()
 
 	c := auditlog.New(srv.URL)
-	err := c.WriteSuppressionRemoved(context.Background(), "actor-uuid", []byte("hashbytes"), "hard_bounce")
+	err := c.WriteSuppressionRemoved(context.Background(), "actor-uuid", "tenant-uuid", []byte("hashbytes"), "hard_bounce")
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "audit log returned 403")
 	assert.Contains(t, err.Error(), auditlog.EntryTypeSuppressionRemoved)
@@ -152,7 +152,7 @@ func TestAuditlog_WriteSuppressionRemoved_5xx_ReturnsError(t *testing.T) {
 	defer srv.Close()
 
 	c := auditlog.New(srv.URL)
-	err := c.WriteSuppressionRemoved(context.Background(), "actor-uuid", []byte("hashbytes"), "complaint")
+	err := c.WriteSuppressionRemoved(context.Background(), "actor-uuid", "tenant-uuid", []byte("hashbytes"), "complaint")
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "audit log returned 503")
 }
@@ -164,13 +164,13 @@ func TestAuditlog_WriteSuppressionRemoved_200_ReturnsNil(t *testing.T) {
 	defer srv.Close()
 
 	c := auditlog.New(srv.URL)
-	err := c.WriteSuppressionRemoved(context.Background(), "actor-uuid", []byte("hashbytes"), "operator")
+	err := c.WriteSuppressionRemoved(context.Background(), "actor-uuid", "tenant-uuid", []byte("hashbytes"), "operator")
 	require.NoError(t, err)
 }
 
 func TestAuditlog_WriteSuppressionRemoved_NetworkError_ReturnsError(t *testing.T) {
 	c := auditlog.New("http://127.0.0.1:1") // nothing listening
-	err := c.WriteSuppressionRemoved(context.Background(), "actor-uuid", []byte("hashbytes"), "hard_bounce")
+	err := c.WriteSuppressionRemoved(context.Background(), "actor-uuid", "tenant-uuid", []byte("hashbytes"), "hard_bounce")
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "audit http")
 }
@@ -190,7 +190,9 @@ func TestAuditlog_WriteSettingsChanged_SetsCallerRoleAndIdempotencyKey(t *testin
 	c := auditlog.New(srv.URL)
 	_ = c.WriteSettingsChanged(context.Background(), "actor-uuid", "tenant-uuid")
 
-	assert.Equal(t, "notification-system", capturedHeaders.Get("X-Caller-Role"))
+	assert.Equal(t, "notification-system", capturedHeaders.Get("x-tenant-roles"))
+	assert.Equal(t, "00000000-0000-0000-0000-0000000000e1", capturedHeaders.Get("x-user-id"))
+	assert.NotEmpty(t, capturedHeaders.Get("x-tenant-id"))
 	assert.NotEmpty(t, capturedHeaders.Get("Idempotency-Key"), "idempotency key must be set")
 	assert.Equal(t, "application/json", capturedHeaders.Get("Content-Type"))
 }
@@ -204,8 +206,9 @@ func TestAuditlog_WriteSuppressionRemoved_SetsCallerRoleAndIdempotencyKey(t *tes
 	defer srv.Close()
 
 	c := auditlog.New(srv.URL)
-	_ = c.WriteSuppressionRemoved(context.Background(), "actor-uuid", []byte("h"), "hard_bounce")
+	_ = c.WriteSuppressionRemoved(context.Background(), "actor-uuid", "tenant-uuid", []byte("h"), "hard_bounce")
 
-	assert.Equal(t, "notification-system", capturedHeaders.Get("X-Caller-Role"))
+	assert.Equal(t, "notification-system", capturedHeaders.Get("x-tenant-roles"))
+	assert.Equal(t, "00000000-0000-0000-0000-0000000000e1", capturedHeaders.Get("x-user-id"))
 	assert.NotEmpty(t, capturedHeaders.Get("Idempotency-Key"), "idempotency key must be set")
 }

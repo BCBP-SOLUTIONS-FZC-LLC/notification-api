@@ -52,7 +52,11 @@ func (h *SettingsHandler) Get(c *gin.Context) {
 		return
 	}
 
-	tID, _ := uuid.Parse(tenantID)
+	tID, err := uuid.Parse(tenantID)
+	if err != nil {
+		problemJSON(c, http.StatusBadRequest, "invalid_uuid", "tenant_id is not a valid UUID")
+		return
+	}
 	var settings *domain.TenantNotificationSettings
 	ctx := c.Request.Context()
 
@@ -103,8 +107,7 @@ func (h *SettingsHandler) Update(c *gin.Context) {
 		ExternalContentLevel *string  `json:"external_content_level"`
 		RecordVersion        *int64   `json:"record_version"`
 	}
-	if err := c.ShouldBindJSON(&body); err != nil {
-		problemJSON(c, http.StatusBadRequest, "invalid_body", err.Error())
+	if !bindJSON(c, &body) {
 		return
 	}
 	if body.RecordVersion == nil {
@@ -123,8 +126,16 @@ func (h *SettingsHandler) Update(c *gin.Context) {
 		}
 	}
 
-	tID, _ := uuid.Parse(tenantID)
-	uID, _ := uuid.Parse(userID)
+	tID, err := uuid.Parse(tenantID)
+	if err != nil {
+		problemJSON(c, http.StatusBadRequest, "invalid_uuid", "tenant_id is not a valid UUID")
+		return
+	}
+	uID, err := uuid.Parse(userID)
+	if err != nil {
+		problemJSON(c, http.StatusBadRequest, "invalid_uuid", "user_id is not a valid UUID")
+		return
+	}
 	ctx := c.Request.Context()
 
 	var (
@@ -155,10 +166,13 @@ func (h *SettingsHandler) Update(c *gin.Context) {
 
 	// Best-effort AL-5 audit write (config.tenant_setting.changed).
 	// Failure is logged + counted but must never block the 200 response (LLD §5.4 T-2).
-	if err := h.auditClient.WriteSettingsChanged(ctx, userID, tenantID); err != nil {
-		logger.FromContext(ctx).Warn("audit log AL-5 failed for config.tenant_setting.changed",
-			map[string]interface{}{"actor_id": userID, "error": err.Error()})
-		metrics.AuditLogFailures.Inc()
+	// Guard matches the pattern in SlackHandler and TeamsHandler.
+	if h.auditClient != nil {
+		if err := h.auditClient.WriteSettingsChanged(ctx, userID, tenantID); err != nil {
+			logger.FromContext(ctx).Warn("audit log AL-5 failed for config.tenant_setting.changed",
+				map[string]interface{}{"actor_id": userID, "error": err.Error()})
+			metrics.AuditLogFailures.Inc()
+		}
 	}
 
 	c.JSON(http.StatusOK, gin.H{

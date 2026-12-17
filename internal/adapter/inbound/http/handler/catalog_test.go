@@ -15,7 +15,7 @@ func newCatalog() *CatalogHandler {
 func TestCatalogList_MissingTenant(t *testing.T) {
 	c, w := buildCtx(http.MethodGet, "/", "", "", "")
 	newCatalog().List(c)
-	assertJSONCode(t, w, http.StatusUnauthorized, "missing_identity_headers")
+	assertJSONCode(t, w, http.StatusUnauthorized, "UNAUTHORIZED")
 }
 
 // TC-A1-02: List → 200 when tenantID is present.

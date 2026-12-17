@@ -1,8 +1,8 @@
 package middleware
 
 import (
-	"net/http"
-
+	gincommon "github.com/BCBP-SOLUTIONS-FZC-LLC/platform-gincommon/v2/pkg/gincommon"
+	"github.com/BCBP-SOLUTIONS-FZC-LLC/platform-gincommon/v2/pkg/problem"
 	"github.com/gin-gonic/gin"
 )
 
@@ -17,10 +17,6 @@ func RequireOperatorRole() gin.HandlerFunc {
 				return
 			}
 		}
-		c.AbortWithStatusJSON(http.StatusForbidden, gin.H{
-			"status": http.StatusForbidden,
-			"code":   "insufficient_role",
-			"detail": "platform_operator role required",
-		})
+		gincommon.AbortWithProblem(c, problem.NewForbiddenError("platform_operator role required"))
 	}
 }

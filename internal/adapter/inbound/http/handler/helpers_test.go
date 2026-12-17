@@ -7,11 +7,12 @@ import (
 	"github.com/stretchr/testify/assert"
 )
 
-// TC-HLP-01: problemJSON writes status and code into the response body.
+// TC-HLP-01: problemJSON routes through gincommon's RFC 9457 problem renderer;
+// the HTTP status determines the platform errorCode ("BAD_REQUEST" for 400).
 func TestProblemJSON_WritesCodeAndStatus(t *testing.T) {
 	c, w := buildCtx(http.MethodGet, "/", "", "", "")
 	problemJSON(c, http.StatusBadRequest, "test_code", "some detail")
-	assertJSONCode(t, w, http.StatusBadRequest, "test_code")
+	assertJSONCode(t, w, http.StatusBadRequest, "BAD_REQUEST")
 }
 
 // TC-HLP-02: problemJSON omits "detail" field when detail is empty.
@@ -33,7 +34,7 @@ func TestRequireFields_FirstEmpty(t *testing.T) {
 	c, w := buildCtx(http.MethodGet, "/", "", "", "")
 	ok := requireFields(c, "fcm_token", "")
 	assert.False(t, ok)
-	assertJSONCode(t, w, http.StatusBadRequest, "missing_field")
+	assertJSONCode(t, w, http.StatusBadRequest, "BAD_REQUEST")
 }
 
 // TC-HLP-05: requireFields returns false and writes 400 when second field is empty.
@@ -41,7 +42,7 @@ func TestRequireFields_SecondEmpty(t *testing.T) {
 	c, w := buildCtx(http.MethodGet, "/", "", "", "")
 	ok := requireFields(c, "field_a", "val_a", "field_b", "")
 	assert.False(t, ok)
-	assertJSONCode(t, w, http.StatusBadRequest, "missing_field")
+	assertJSONCode(t, w, http.StatusBadRequest, "BAD_REQUEST")
 }
 
 // TC-HLP-06: rfc3339 constant has the expected Go reference layout.

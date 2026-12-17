@@ -155,7 +155,12 @@ func (h *OperatorHandler) Resend(c *gin.Context) {
 	ctx := c.Request.Context()
 
 	var delivery *domain.Delivery
-	if err := runInTxTenantOnly(ctx, h.pool, tenantIDStr, func(ctx context.Context, tx pgcommon.Tx) error {
+	// runInTxForTenant always overrides the GUC with the path-param tenant,
+	// not the caller's own authenticated tenant (which GUCBridgeMiddleware stored).
+	// This is required for operator cross-tenant routes: the operator's JWT tenantID
+	// differs from the target :tenant_id, so runInTxTenantOnly's guard would silently
+	// skip the override and run the query under the wrong RLS context.
+	if err := runInTxForTenant(ctx, h.pool, tenantIDStr, func(ctx context.Context, tx pgcommon.Tx) error {
 		var e error
 		delivery, e = h.deliveryRepo.GetByID(ctx, tx, tenantID, deliveryID)
 		return e
@@ -175,7 +180,7 @@ func (h *OperatorHandler) Resend(c *gin.Context) {
 		return
 	}
 
-	if err := runInTxTenantOnly(ctx, h.pool, tenantIDStr, func(ctx context.Context, tx pgcommon.Tx) error {
+	if err := runInTxForTenant(ctx, h.pool, tenantIDStr, func(ctx context.Context, tx pgcommon.Tx) error {
 		moved, err := ncstore.SetDeliveryStatus(ctx, tx,
 			deliveryID, delivery.NotificationCreatedAt,
 			[]notifdomain.DeliveryStatus{notifdomain.StatusFailed, notifdomain.StatusCancelled},
@@ -314,11 +319,13 @@ func (h *OperatorHandler) DeleteSuppression(c *gin.Context) {
 				map[string]interface{}{"actor_id": actorID, "error": err.Error()})
 		}
 
-		// Best-effort AL-5 audit write.
-		if err := h.auditClient.WriteSuppressionRemoved(ctx, actorID, tenantID, hash, priorResult.Reason); err != nil {
-			log.Warn("audit log AL-5 failed for email.suppression_removed",
-				map[string]interface{}{"actor_id": actorID, "error": err.Error()})
-			metrics.AuditLogFailures.Inc()
+		// Best-effort AL-5 audit write. Guard matches the pattern in SlackHandler.
+		if h.auditClient != nil {
+			if err := h.auditClient.WriteSuppressionRemoved(ctx, actorID, tenantID, hash, priorResult.Reason); err != nil {
+				log.Warn("audit log AL-5 failed for email.suppression_removed",
+					map[string]interface{}{"actor_id": actorID, "error": err.Error()})
+				metrics.AuditLogFailures.Inc()
+			}
 		}
 
 		metrics.SuppressionRemoves.Inc()

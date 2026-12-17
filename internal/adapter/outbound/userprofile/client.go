@@ -10,6 +10,8 @@ import (
 	"fmt"
 	"net/http"
 	"time"
+
+	gincommon "github.com/BCBP-SOLUTIONS-FZC-LLC/platform-gincommon/v2/pkg/gincommon"
 )
 
 const (
@@ -75,9 +77,15 @@ func New(baseURL string) *Client {
 //
 // On any HTTP error (network failure, non-2xx), returns a non-nil error —
 // the U-9 handler maps this to 503 dependency_unavailable.
-func (c *Client) GetNotificationContext(ctx context.Context, tenantID, userID string) (*NotificationContext, error) {
-	reqBody, _ := json.Marshal(map[string]string{
-		"user_id":   userID,
+func (c *Client) GetNotificationContext(ctx context.Context, tenantID, userID string) (_ *NotificationContext, err error) {
+	ctx, end := gincommon.StartSpan(ctx, "notification-api", "user_profile.notification_context",
+		gincommon.WithSpanKind(gincommon.SpanKindClient),
+		gincommon.WithSpanAttribute("peer.service", "iam-user-profile"),
+	)
+	defer func() { end(err) }()
+
+	reqBody, _ := json.Marshal(map[string]any{
+		"user_ids":  []string{userID},
 		"tenant_id": tenantID,
 	})
 
@@ -86,13 +94,11 @@ func (c *Client) GetNotificationContext(ctx context.Context, tenantID, userID st
 	if err != nil {
 		return nil, fmt.Errorf("user profile request: %w", err)
 	}
-	// GAP-FIX: iam-user-profile IdentityBridgeMiddleware requires all three
-	// identity headers on every internal call. Previously none were sent,
-	// causing 401 MISSING_IDENTITY_HEADERS on the notification-context route.
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("x-user-id", systemUserID)
 	req.Header.Set("x-tenant-id", tenantID)
 	req.Header.Set("x-tenant-roles", systemRole)
+	gincommon.InjectTraceContext(ctx, req.Header)
 
 	resp, err := c.httpClient.Do(req)
 	if err != nil {
@@ -101,16 +107,21 @@ func (c *Client) GetNotificationContext(ctx context.Context, tenantID, userID st
 	defer func() { _ = resp.Body.Close() }()
 
 	if resp.StatusCode == http.StatusNotFound {
-		// User exists in IAM but has no profile record — treat email as absent.
 		return &NotificationContext{UserID: userID}, nil
 	}
 	if resp.StatusCode >= 300 {
-		return nil, fmt.Errorf("user profile returned HTTP %d", resp.StatusCode)
+		err = fmt.Errorf("user profile returned HTTP %d", resp.StatusCode)
+		return nil, err
 	}
 
-	var nc NotificationContext
-	if err := json.NewDecoder(resp.Body).Decode(&nc); err != nil {
+	var envelope struct {
+		Users []NotificationContext `json:"users"`
+	}
+	if err = json.NewDecoder(resp.Body).Decode(&envelope); err != nil {
 		return nil, fmt.Errorf("user profile decode: %w", err)
 	}
-	return &nc, nil
+	if len(envelope.Users) == 0 {
+		return &NotificationContext{UserID: userID}, nil
+	}
+	return &envelope.Users[0], nil
 }

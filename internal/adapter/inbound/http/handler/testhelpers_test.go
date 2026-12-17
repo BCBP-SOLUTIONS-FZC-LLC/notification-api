@@ -50,12 +50,19 @@ func assertCode(t *testing.T, w *httptest.ResponseRecorder, want int) {
 	assert.Equal(t, want, w.Code)
 }
 
-// assertJSONCode asserts HTTP status AND the "code" field in the JSON body.
+// assertJSONCode asserts HTTP status AND the error code in the JSON body.
+// Checks "errorCode" (RFC 9457 platform format from gincommon.AbortWithProblem)
+// first, then falls back to "code" for responses written via c.JSON directly
+// (e.g. Slack callback ack codes that intentionally bypass the problem renderer).
 func assertJSONCode(t *testing.T, w *httptest.ResponseRecorder, wantStatus int, wantCode string) {
 	t.Helper()
 	assert.Equal(t, wantStatus, w.Code, "http status")
 	var body map[string]any
 	if err := json.Unmarshal(w.Body.Bytes(), &body); err == nil {
-		assert.Equal(t, wantCode, body["code"], "JSON error code")
+		got := body["errorCode"]
+		if got == nil {
+			got = body["code"]
+		}
+		assert.Equal(t, wantCode, got, "JSON error code")
 	}
 }

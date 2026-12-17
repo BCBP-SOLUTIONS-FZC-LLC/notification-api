@@ -184,12 +184,12 @@ guards:
 	bash .github/scripts/check-repo-access.sh
 
 # metrics-lint: Enterprise Platform Observability Standard (LLD §11.2).
-# Validates the .metricslint.yaml config against the three-tier taxonomy:
-# namespace classification, naming conventions, label vocabulary and
-# high-cardinality prohibition.
+# Scans monitoring files and runbooks for stale/unregistered platform_* metric
+# references using metricslint refs (metricslint v2.11+ CLI — the --config flag
+# was removed; refs replaces the source-scan mode for non-running services).
 .PHONY: metrics-lint
 metrics-lint:
-	metricslint --config .metricslint.yaml ./...
+	metricslint refs ./deploy/monitoring/ ./docs/
 
 # swag: regenerate docs/swagger/{docs.go,swagger.json,swagger.yaml} from the
 # handler annotations (cmd/server/swagger_info.go global + per-handler @Router).

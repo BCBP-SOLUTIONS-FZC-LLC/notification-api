@@ -443,7 +443,7 @@ func newHTTPTestEnvWithUserProfile(t testing.TB) (*httpTestEnv, *httptest.Server
 	// Mock user profile: returns email for the test user
 	mockUP := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		email := userID + "@example.com"
-		_, _ = fmt.Fprintf(w, `{"user_id":%q,"email":%q}`, userID, email)
+		_, _ = fmt.Fprintf(w, `{"users":[{"user_id":%q,"email":%q,"email_verified":true,"status":"active","preferences":[]}]}`, userID, email)
 	}))
 	t.Cleanup(mockUP.Close)
 
@@ -1242,7 +1242,7 @@ func TestHTTP_Channels_WithSlackIntegration_ReturnsSlackStatus(t *testing.T) {
 	// Mock user profile that returns email
 	mockUP := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		email := userID.String() + "@example.com"
-		_, _ = fmt.Fprintf(w, `{"user_id":%q,"email":%q}`, userID, email)
+		_, _ = fmt.Fprintf(w, `{"users":[{"user_id":%q,"email":%q,"email_verified":true,"status":"active","preferences":[]}]}`, userID, email)
 	}))
 	defer mockUP.Close()
 	upClient := userprofile.New(mockUP.URL)
@@ -1666,10 +1666,10 @@ func TestHTTP_DeliveryStatus_WithSlackIntegration_ReturnsSlackStatus(t *testing.
 	slackSvc := service.NewSlackService(repo.NewTxRunner(appPool), &repo.ChatRepo{}, rdb, service.SlackConfig{SigningSecret: "test-signing-secret-must-be-32-bytes-long!!"}, &noopOpenBao{}, sysSvc)
 	teamsSvc := service.NewTeamsService(repo.NewTxRunner(appPool), &repo.ChatRepo{}, rdb, service.TeamsConfig{}, sysSvc)
 
-	// Mock user profile that returns email for the target user
+	// Mock user profile that returns email for the target user (users array envelope).
 	mockUP := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		email := targetUserID.String() + "@deliverystatus-test.local"
-		_, _ = fmt.Fprintf(w, `{"user_id":%q,"email":%q}`, targetUserID, email)
+		_, _ = fmt.Fprintf(w, `{"users":[{"user_id":%q,"email":%q,"email_verified":true,"status":"active","preferences":[]}]}`, targetUserID, email)
 	}))
 	defer mockUP.Close()
 	upClient := userprofile.New(mockUP.URL)
@@ -2034,7 +2034,7 @@ func TestHTTP_Channels_PushDevicesQueryError_Returns500(t *testing.T) {
 
 	// Mock User Profile that succeeds (returns valid data).
 	mockUP := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		_, _ = fmt.Fprintf(w, `{"user_id":%q}`, userID)
+		_, _ = fmt.Fprintf(w, `{"users":[{"user_id":%q,"email":null,"email_verified":false,"status":"active","preferences":[]}]}`, userID)
 	}))
 	defer mockUP.Close()
 
@@ -2088,7 +2088,7 @@ func TestHTTP_DeliveryStatus_ChatQueryError_Returns500(t *testing.T) {
 	targetUserID := uuid.New()
 
 	mockUP := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		_, _ = fmt.Fprintf(w, `{"user_id":%q}`, targetUserID)
+		_, _ = fmt.Fprintf(w, `{"users":[{"user_id":%q,"email":null,"email_verified":false,"status":"active","preferences":[]}]}`, targetUserID)
 	}))
 	defer mockUP.Close()
 
@@ -2256,7 +2256,7 @@ func TestHTTP_Channels_ChatQueryError_Returns500(t *testing.T) {
 	userID := uuid.New()
 
 	mockUP := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		_, _ = fmt.Fprintf(w, `{"user_id":%q}`, userID)
+		_, _ = fmt.Fprintf(w, `{"users":[{"user_id":%q,"email":null,"email_verified":false,"status":"active","preferences":[]}]}`, userID)
 	}))
 	defer mockUP.Close()
 

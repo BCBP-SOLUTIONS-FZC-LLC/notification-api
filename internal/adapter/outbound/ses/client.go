@@ -14,14 +14,28 @@
 //	}
 package ses
 
-import "context"
+import (
+	"context"
+
+	"github.com/BCBP-SOLUTIONS-FZC-LLC/notification-api/internal/adapter/outbound/logger"
+)
 
 // Deleter removes an address from the account-level SES suppression list.
 type Deleter interface {
 	DeleteSuppressedDestination(ctx context.Context, address string) error
 }
 
-// NoopDeleter does nothing. Used until the AWS SDK dependency is added.
+// NoopDeleter is a stub used until the AWS SDK dependency is wired.
+// It logs a structured WARN on every call so the gap is visible in the JSON
+// log pipeline and monitoring dashboards — an operator who removes a suppression
+// via O-3 DELETE will NOT see the removal take effect at the SES layer until
+// the real client is wired (see package doc for the implementation template).
 type NoopDeleter struct{}
 
-func (NoopDeleter) DeleteSuppressedDestination(_ context.Context, _ string) error { return nil }
+func (NoopDeleter) DeleteSuppressedDestination(ctx context.Context, _ string) error {
+	logger.FromContext(ctx).Warn(
+		"ses: NoopDeleter called — SES suppression not removed (TODO: wire real SES v2 client, see ses/client.go)",
+		nil,
+	)
+	return nil
+}

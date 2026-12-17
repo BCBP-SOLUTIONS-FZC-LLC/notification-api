@@ -1,9 +1,11 @@
 package handler
 
 import (
+	"encoding/json"
 	"io"
 	"net/http"
 
+	"github.com/BCBP-SOLUTIONS-FZC-LLC/notification-api/internal/adapter/outbound/logger"
 	"github.com/BCBP-SOLUTIONS-FZC-LLC/notification-api/internal/adapter/outbound/metrics"
 	"github.com/BCBP-SOLUTIONS-FZC-LLC/notification-api/internal/core/port"
 	"github.com/gin-gonic/gin"
@@ -49,10 +51,10 @@ func (h *SlackCallbackHandler) HandleEvent(c *gin.Context) {
 		switch err.Error() {
 		case "request_too_old":
 			metrics.CallbackTotal.WithLabelValues("slack", "unknown", "rejected").Inc()
-			c.JSON(http.StatusBadRequest, gin.H{"code": "request_too_old"})
+			problemJSON(c, http.StatusBadRequest, "request_too_old", "request timestamp is too old")
 		default:
 			metrics.CallbackTotal.WithLabelValues("slack", "unknown", "rejected").Inc()
-			c.JSON(http.StatusForbidden, gin.H{"code": "invalid_signature"})
+			problemJSON(c, http.StatusForbidden, "invalid_signature", "HMAC signature verification failed")
 		}
 		return
 	}
@@ -66,7 +68,7 @@ func (h *SlackCallbackHandler) HandleEvent(c *gin.Context) {
 			Type string `json:"type"`
 		} `json:"event"`
 	}
-	if err := c.ShouldBindBodyWithJSON(&envelope); err != nil {
+	if err := json.Unmarshal(rawBody, &envelope); err != nil {
 		metrics.CallbackTotal.WithLabelValues("slack", "unknown", "error").Inc()
 		c.JSON(http.StatusOK, gin.H{})
 		return
@@ -86,7 +88,10 @@ func (h *SlackCallbackHandler) HandleEvent(c *gin.Context) {
 	}
 	if envelope.Type == "app_uninstalled" || envelope.Event.Type == "tokens_revoked" {
 		if err := h.svc.RevokeByExternalID(c.Request.Context(), envelope.TeamID); err != nil {
-			// Log via context logger; always return 200 so Slack does not retry endlessly.
+			// Always return 200 so Slack does not retry endlessly, but log the
+			// failure with the team ID so ops can identify un-revoked credentials.
+			logger.FromGin(c).Warn("slack revocation failed — bot token may still be active",
+				map[string]interface{}{"team_id": envelope.TeamID, "error": err.Error()})
 			metrics.CallbackTotal.WithLabelValues("slack", eventType, "error").Inc()
 		} else {
 			metrics.CallbackTotal.WithLabelValues("slack", eventType, "success").Inc()

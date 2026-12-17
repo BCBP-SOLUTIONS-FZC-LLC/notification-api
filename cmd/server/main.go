@@ -25,10 +25,12 @@ import (
 	"github.com/BCBP-SOLUTIONS-FZC-LLC/notification-api/internal/adapter/outbound/metrics"
 	"github.com/BCBP-SOLUTIONS-FZC-LLC/notification-api/internal/adapter/outbound/valkey"
 
+	_ "github.com/BCBP-SOLUTIONS-FZC-LLC/notification-common/pkg/channel/builtin" // registers email, in_app, push, slack, teams channels for EnqueueDispatch (O-2)
 	"github.com/BCBP-SOLUTIONS-FZC-LLC/notification-common/pkg/notifmetrics"
 	"github.com/BCBP-SOLUTIONS-FZC-LLC/notification-common/pkg/schema"
 	gincommon "github.com/BCBP-SOLUTIONS-FZC-LLC/platform-gincommon/v2/pkg/gincommon"
 	pgcommon "github.com/BCBP-SOLUTIONS-FZC-LLC/platform-pgcommon/v2/pkg/pgcommon"
+	pgmetrics "github.com/BCBP-SOLUTIONS-FZC-LLC/platform-pgcommon/v2/pkg/pgmetrics"
 	"github.com/gin-gonic/gin"
 	"github.com/redis/go-redis/v9"
 )
@@ -90,6 +92,24 @@ func run() int {
 	// Metrics registry — prime gincommon before any pool so platform pool
 	// gauges register on gincommon's registerer (§11.2, Observability Standard).
 	_ = gincommon.ObservabilityMiddlewares(ginCfg)
+
+	// Tier 1 platform_db_* metrics: pool connection gauges, query durations,
+	// acquire wait times. Must run after ObservabilityMiddlewares (which sets
+	// MetricsConstLabels). Pass MetricsRegisterer() directly — pgmetrics injects
+	// its own {domain, service, environment} labels; a labeled wrapper would
+	// cause duplicate-label registration failures.
+	pgWarnings, err := pgmetrics.InitWithIdentity(
+		pgmetrics.IdentityFromLabels(gincommon.MetricsConstLabels()),
+		gincommon.MetricsRegisterer(),
+	)
+	if err != nil {
+		log.Error("pgmetrics init", map[string]any{"error": err.Error()})
+		return 1
+	}
+	for _, w := range pgWarnings {
+		log.Warn("pgmetrics registration warning", map[string]any{"metric": w.Metric, "error": w.Err.Error()})
+	}
+
 	labeledReg := metrics.LabeledRegisterer(gincommon.MetricsRegisterer(), cfg.Environment)
 	metrics.Init(labeledReg)
 	if _, err := notifmetrics.RegisterWithGincommon(); err != nil {
@@ -101,7 +121,10 @@ func run() int {
 	// app.tenant_id on every connection checkout (§4.1, RLS-1).
 	pool, err := pgcommon.NewPool(context.Background(), pgcommon.Config{
 		DSN:         cfg.DBURL,
+		PoolName:    "app",
 		GUCProvider: pgcommon.GUCSetFromContext,
+		Logger:      logger.PGLogger{L: log},
+		Tracer:      gincommon.NewSpanTracer("notification-api"),
 	})
 	if err != nil {
 		log.Error("connect database", map[string]any{"error": err.Error()})

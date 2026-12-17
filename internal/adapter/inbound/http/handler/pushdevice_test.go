@@ -10,7 +10,7 @@ import (
 func TestPushRegister_MissingIdentity(t *testing.T) {
 	c, w := buildCtx(http.MethodPost, "/", `{"fcm_token":"tok","platform":"android"}`, "", "")
 	NewPushDeviceHandler(nil).Register(c)
-	assertJSONCode(t, w, http.StatusUnauthorized, "missing_identity_headers")
+	assertJSONCode(t, w, http.StatusUnauthorized, "UNAUTHORIZED")
 }
 
 // TC-U7-02: Register → 400 when fcm_token is empty.
@@ -18,7 +18,7 @@ func TestPushRegister_EmptyFCMToken(t *testing.T) {
 	body := `{"fcm_token":"","platform":"android"}`
 	c, w := buildCtx(http.MethodPost, "/", body, validTenant, validUser)
 	NewPushDeviceHandler(nil).Register(c)
-	assertJSONCode(t, w, http.StatusBadRequest, "missing_field")
+	assertJSONCode(t, w, http.StatusBadRequest, "BAD_REQUEST")
 }
 
 // TC-U7-03: Register → 400 when fcm_token exceeds 4096 chars.
@@ -27,7 +27,7 @@ func TestPushRegister_FCMTokenTooLong(t *testing.T) {
 	body := `{"fcm_token":"` + token + `","platform":"android"}`
 	c, w := buildCtx(http.MethodPost, "/", body, validTenant, validUser)
 	NewPushDeviceHandler(nil).Register(c)
-	assertJSONCode(t, w, http.StatusBadRequest, "missing_field")
+	assertJSONCode(t, w, http.StatusBadRequest, "BAD_REQUEST")
 }
 
 // TC-U7-04: Register → 400 for invalid platform.
@@ -35,7 +35,7 @@ func TestPushRegister_InvalidPlatform(t *testing.T) {
 	body := `{"fcm_token":"validtoken","platform":"blackberry"}`
 	c, w := buildCtx(http.MethodPost, "/", body, validTenant, validUser)
 	NewPushDeviceHandler(nil).Register(c)
-	assertJSONCode(t, w, http.StatusBadRequest, "invalid_platform")
+	assertJSONCode(t, w, http.StatusBadRequest, "BAD_REQUEST")
 }
 
 // TC-U7-05: Register → panics (nil pool) when validation passes (android).
@@ -67,7 +67,7 @@ func TestPushRemove_MissingIdentity(t *testing.T) {
 	c, w := buildCtx(http.MethodDelete, "/", "", "", "")
 	setParam(c, "id", validNotif)
 	NewPushDeviceHandler(nil).Remove(c)
-	assertJSONCode(t, w, http.StatusUnauthorized, "missing_identity_headers")
+	assertJSONCode(t, w, http.StatusUnauthorized, "UNAUTHORIZED")
 }
 
 // TC-U8-02: Remove → 400 for invalid device UUID.
@@ -75,7 +75,7 @@ func TestPushRemove_InvalidDeviceUUID(t *testing.T) {
 	c, w := buildCtx(http.MethodDelete, "/", "", validTenant, validUser)
 	setParam(c, "id", "not-a-uuid")
 	NewPushDeviceHandler(nil).Remove(c)
-	assertJSONCode(t, w, http.StatusBadRequest, "invalid_uuid")
+	assertJSONCode(t, w, http.StatusBadRequest, "BAD_REQUEST")
 }
 
 // TC-U8-03: Remove → panics (nil pool) when validation passes.

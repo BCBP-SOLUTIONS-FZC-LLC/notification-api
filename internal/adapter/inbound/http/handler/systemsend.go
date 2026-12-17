@@ -2,6 +2,7 @@ package handler
 
 import (
 	"net/http"
+	"strings"
 
 	"github.com/BCBP-SOLUTIONS-FZC-LLC/notification-api/internal/core/domain"
 	"github.com/BCBP-SOLUTIONS-FZC-LLC/notification-api/internal/core/port"
@@ -30,7 +31,7 @@ func NewSystemSendHandler(svc port.SystemSendService) *SystemSendHandler {
 // @Accept       json
 // @Produce      json
 // @Param        body  body  object  true  "request body"
-// @Success      201  {object}  map[string]interface{}
+// @Success      202  {object}  map[string]interface{}
 // @Failure      400  {object}  map[string]string
 // @Failure      403  {object}  map[string]string
 // @Failure      500  {object}  map[string]string
@@ -45,11 +46,15 @@ func (h *SystemSendHandler) Send(c *gin.Context) {
 		} `json:"recipients"`
 		Data map[string]any `json:"data"`
 	}
-	if err := c.ShouldBindJSON(&body); err != nil {
-		problemJSON(c, http.StatusBadRequest, "invalid_body", err.Error())
+	if !bindJSON(c, &body) {
 		return
 	}
 
+	body.TypeCode = strings.TrimSpace(body.TypeCode)
+	if body.TypeCode == "" {
+		problemJSON(c, http.StatusBadRequest, "missing_field", "type_code is required")
+		return
+	}
 	tenantID, err := uuid.Parse(body.TenantID)
 	if err != nil {
 		problemJSON(c, http.StatusBadRequest, "invalid_uuid", "tenant_id must be a UUID")
@@ -87,5 +92,5 @@ func (h *SystemSendHandler) Send(c *gin.Context) {
 		return
 	}
 
-	c.JSON(http.StatusCreated, gin.H{"accepted": accepted})
+	c.JSON(http.StatusAccepted, gin.H{"accepted": accepted})
 }

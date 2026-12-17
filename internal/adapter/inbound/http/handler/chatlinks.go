@@ -57,11 +57,19 @@ func (h *ChatLinksHandler) Relink(c *gin.Context) {
 		return
 	}
 
-	tID, _ := uuid.Parse(tenantID)
-	uID, _ := uuid.Parse(userID)
+	tID, err := uuid.Parse(tenantID)
+	if err != nil {
+		problemJSON(c, http.StatusBadRequest, "invalid_uuid", "tenant_id is not a valid UUID")
+		return
+	}
+	uID, err := uuid.Parse(userID)
+	if err != nil {
+		problemJSON(c, http.StatusBadRequest, "invalid_uuid", "user_id is not a valid UUID")
+		return
+	}
 	ctx := c.Request.Context()
 
-	err := runInTx(ctx, h.pool, tenantID, userID, func(ctx context.Context, tx pgcommon.Tx) error {
+	err = runInTx(ctx, h.pool, tenantID, userID, func(ctx context.Context, tx pgcommon.Tx) error {
 		ci, err := h.chatRepo.GetActiveIntegration(ctx, tx, tID, provider)
 		if err != nil {
 			return err
@@ -113,12 +121,20 @@ func (h *ChatLinksHandler) Confirm(c *gin.Context) {
 		return
 	}
 
-	tID, _ := uuid.Parse(tenantID)
-	uID, _ := uuid.Parse(userID)
+	tID, err := uuid.Parse(tenantID)
+	if err != nil {
+		problemJSON(c, http.StatusBadRequest, "invalid_uuid", "tenant_id is not a valid UUID")
+		return
+	}
+	uID, err := uuid.Parse(userID)
+	if err != nil {
+		problemJSON(c, http.StatusBadRequest, "invalid_uuid", "user_id is not a valid UUID")
+		return
+	}
 	ctx := c.Request.Context()
 
 	var confirmed bool
-	err := runInTx(ctx, h.pool, tenantID, userID, func(ctx context.Context, tx pgcommon.Tx) error {
+	err = runInTx(ctx, h.pool, tenantID, userID, func(ctx context.Context, tx pgcommon.Tx) error {
 		ci, err := h.chatRepo.GetActiveIntegration(ctx, tx, tID, provider)
 		if err != nil {
 			return err
@@ -178,11 +194,19 @@ func (h *ChatLinksHandler) Unlink(c *gin.Context) {
 		return
 	}
 
-	tID, _ := uuid.Parse(tenantID)
-	uID, _ := uuid.Parse(userID)
+	tID, err := uuid.Parse(tenantID)
+	if err != nil {
+		problemJSON(c, http.StatusBadRequest, "invalid_uuid", "tenant_id is not a valid UUID")
+		return
+	}
+	uID, err := uuid.Parse(userID)
+	if err != nil {
+		problemJSON(c, http.StatusBadRequest, "invalid_uuid", "user_id is not a valid UUID")
+		return
+	}
 	ctx := c.Request.Context()
 
-	err := runInTx(ctx, h.pool, tenantID, userID, func(ctx context.Context, tx pgcommon.Tx) error {
+	err = runInTx(ctx, h.pool, tenantID, userID, func(ctx context.Context, tx pgcommon.Tx) error {
 		ci, err := h.chatRepo.GetActiveIntegration(ctx, tx, tID, provider)
 		if err != nil {
 			return err

@@ -10,11 +10,23 @@ Add a dated entry under `[Unreleased]` in every PR that changes `internal/` or `
 
 ## [Unreleased]
 
+### Changed (2026-12-17 — dependency updates, security patch, platform-lib observability wiring, web-shell handoff)
+
+- **Security: GO-2024-2947 patched.** `hashicorp/go-retryablehttp` v0.7.6 → v0.7.8 (log info leak in retry paths). Fixed transitively via `hashicorp/vault/api` v1.14.0 → v1.23.0. Re-scan with `govulncheck -mode=binary` confirms no vulnerabilities. Note: `govulncheck ./...` (source mode) requires `GOWORK=off` and fails under the go1.27.5 downloaded toolchain — use binary mode (`make vuln-check`).
+- **Direct dependency updates** (all minor/patch, no breaking changes): `golang-jwt/jwt/v5` v5.3.1 → v5.4.0; `redis/go-redis/v9` v9.7.3 → v9.24.1; `golang.org/x/net` v0.64.0 → v0.65.0. Transitives pulled: `x/crypto` v0.60.0 → v0.61.0, `go-sockaddr` v1.0.2 → v1.0.7, `go-secure-stdlib/parseutil` v0.1.6 → v0.2.0.
+- **Full platform-lib observability wiring** (LLD rev 0.5.0 → 0.6.0):
+  - `pgmetrics.InitWithIdentity(pgmetrics.IdentityFromLabels(gincommon.MetricsConstLabels()), gincommon.MetricsRegisterer())` added after `ObservabilityMiddlewares` — enables Tier 1 `platform_db_*` metrics (pool connection gauges, query durations, acquire wait times, slow-query counters).
+  - `pgcommon.NewPool` wired with `PoolName: "app"`, `Logger: logger.PGLogger{L: log}`, `Tracer: gincommon.NewSpanTracer("notification-api")` — slow-query logging (> 200 ms at WARN) and per-query OTel spans now flow through the same logger and TracerProvider as HTTP spans.
+  - New `internal/adapter/outbound/logger/pg_bridge.go` — `PGLogger` adapter bridges `gincommon.Logger` (`map[string]interface{}` fields) to `pgcommon.domain.Logger` (variadic `domain.Field`).
+  - Outbound clients wrapped with `gincommon.StartSpan` (kind `CLIENT`, `peer.service` attribute, named-return `defer end(err)`): `userprofile.GetNotificationContext` → span `user_profile.notification_context`; `auditlog.post` → span `audit_log.post_entry` with `audit.entry_type` attribute; `openbao.WriteSecret/ReadSecret/DeleteSecret` → spans `openbao.write/read/delete_secret`.
+- **web-shell integration handoff reviewed** (2026-12-17). Web-shell team resolved GAPs 1, 2, 4, 6 (option A), 7. Response shapes confirmed: `GET /api/v1/notifications/unread-count` → `{"count": N}` ✓; `POST /api/v1/push-devices` → `{"id": "..."}` ✓. Two open items added to LLD §16: NA-OQ-6 (stale push device cleanup via 404/410 — blocked on notification-router push dispatch sprint); NA-OQ-7 (SSE stream endpoint — blocked on Valkey pub/sub wiring, polling is active).
+- **LLD updated** to rev 0.6.0 (`docs/lld/lld-notification-api.md`).
+
 ### Changed (2026-12-14 — Go 1.27.5, platform library updates, OWASP CI hardening, IAM structure alignment)
 
 - **Go version: 1.26.10 → 1.27.5** (`go.mod`). `toolchain go1.26.11` directive removed (1.27.5 supersedes it). `Dockerfile` builder stage updated from `golang:1.26.12-alpine` → `golang:1.27.5-alpine@sha256:8880bf9b77fb0f31eaf36b526f5a11eeaa808318e3d54468af6ec8771f2229fb` (matches billing service pinned digest). `.docker-digests` file created to track base-image digests alongside the Dockerfile.
 - **Platform library upgrades** (matching billing service `go.mod`):
-  - `platform-gincommon/v2`: v2.9.0 → **v2.10.2** (adds `PushMetrics`/`PushConfig` Pushgateway, `problem.SwaggerDefinitions()`, `StartSpan`/`SpanRef` consumer/producer span helpers, OTel v1.47.0, `StrictShouldBindJSON`, `FieldError.Code`)
+  - `platform-gincommon/v2`: v2.9.0 → **v2.11.1** (adds `PushMetrics`/`PushConfig` Pushgateway, `problem.SwaggerDefinitions()`, `StartSpan`/`SpanRef` consumer/producer span helpers, `SetSpanAttribute`, `NewSpanTracer`, `WithSpanKind`/`WithSpanAttribute` options, OTel v1.47.0, `StrictShouldBindJSON`, `FieldError.Code`; v2.11.0–v2.11.1 add observability-registry entries for platform-encryption/platform-sealing)
   - `platform-events/v2`: v2.4.0 → **v2.5.0** (adds `NewSQSBatchConsumer`, `NewGlueCodec`, `SentTimestamp`, `WithPollObserver`, `ProcessBatch`)
   - `platform-pgcommon/v2`: v2.2.0 → **v2.2.1** (adds `IsInsufficientPrivilege`, `IsRLSViolation` SQLSTATE 42501 helpers, Go toolchain → 1.27.5)
   - `jackc/pgx/v5`: v5.11.0 → **v5.13.0**

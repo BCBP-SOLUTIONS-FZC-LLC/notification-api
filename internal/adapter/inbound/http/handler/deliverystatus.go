@@ -69,7 +69,11 @@ func (h *DeliveryStatusHandler) Get(c *gin.Context) {
 		return
 	}
 
-	tID, _ := uuid.Parse(tenantID)
+	tID, err := uuid.Parse(tenantID)
+	if err != nil {
+		problemJSON(c, http.StatusBadRequest, "invalid_uuid", "tenant_id is not a valid UUID")
+		return
+	}
 	ctx := c.Request.Context()
 
 	type emailStatus struct {

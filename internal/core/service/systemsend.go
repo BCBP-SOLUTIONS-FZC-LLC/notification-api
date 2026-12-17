@@ -59,14 +59,19 @@ func (s *SystemSendService) Execute(ctx context.Context, req domain.SystemSendRe
 	tenantIDStr := req.TenantID.String()
 	accepted := 0
 
+	// Compute batch-invariant values once: sourceEventID intentionally shared
+	// across all recipients (it identifies the broadcast event, not each delivery).
+	// now is computed once so all per-user rows share the same created_at minute
+	// bucket — a loop spanning a minute boundary would otherwise produce duplicate
+	// notifications on retry because created_at is part of the conflict key.
+	seed := fmt.Sprintf("%s:%s", req.TypeCode, req.TenantID)
+	sourceEventID := uuid.NewSHA1(systemNamespace, []byte(seed))
+	now := time.Now().UTC().Truncate(time.Minute)
+	title, body, deepLink := buildSystemView(req.TypeCode, req.Data, s.appBaseURL)
+
 	for _, userID := range req.Recipients {
-		seed := fmt.Sprintf("%s:%s", req.TypeCode, req.TenantID)
-		sourceEventID := uuid.NewSHA1(systemNamespace, []byte(seed))
 		notifID := uuid.NewSHA1(systemNamespace,
 			[]byte(sourceEventID.String()+":"+userID.String()+":"+req.TypeCode))
-
-		now := time.Now().UTC()
-		title, body, deepLink := buildSystemView(req.TypeCode, req.Data, s.appBaseURL)
 
 		wrote, err := s.writeRecipient(ctx, tenantIDStr, req.TenantID, userID,
 			notifID, sourceEventID, req.TypeCode, title, body, deepLink, now)
@@ -75,7 +80,10 @@ func (s *SystemSendService) Execute(ctx context.Context, req domain.SystemSendRe
 		}
 		if wrote {
 			accepted++
-			_ = s.unread.Increment(ctx, tenantIDStr, userID.String())
+			// Use WithoutCancel so a client disconnect after the DB commit does
+			// not silently skip the cache increment and leave the badge count stale.
+			// Valkey drift is corrected by the notification-jobs cron (best-effort).
+			_ = s.unread.Increment(context.WithoutCancel(ctx), tenantIDStr, userID.String())
 		}
 	}
 

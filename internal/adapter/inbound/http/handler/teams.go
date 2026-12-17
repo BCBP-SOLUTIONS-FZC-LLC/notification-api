@@ -141,8 +141,7 @@ func (h *TeamsHandler) SetDefaultChannel(c *gin.Context) {
 	var body struct {
 		ChannelRef string `json:"channel_ref"`
 	}
-	if err := c.ShouldBindJSON(&body); err != nil {
-		problemJSON(c, http.StatusBadRequest, "invalid_body", err.Error())
+	if !bindJSON(c, &body) {
 		return
 	}
 	if body.ChannelRef == "" {
@@ -151,7 +150,11 @@ func (h *TeamsHandler) SetDefaultChannel(c *gin.Context) {
 	}
 
 	ctx := c.Request.Context()
-	tID, _ := uuid.Parse(tenantID)
+	tID, err := uuid.Parse(tenantID)
+	if err != nil {
+		problemJSON(c, http.StatusBadRequest, "invalid_uuid", "tenant_id is not a valid UUID")
+		return
+	}
 
 	var updated bool
 	if err := runInTxTenantOnly(ctx, h.pool, tenantID, func(ctx context.Context, tx pgcommon.Tx) error {

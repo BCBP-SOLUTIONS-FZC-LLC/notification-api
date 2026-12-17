@@ -29,23 +29,23 @@ func newSlackCallbackSvc(signingSecret string) *SlackCallbackHandler {
 	return NewSlackCallbackHandler(svc)
 }
 
-// TC-CB1-01: HandleEvent → 400 request_too_old for a stale timestamp.
+// TC-CB1-01: HandleEvent → 400 (BAD_REQUEST) for a stale timestamp.
 func TestSlackCallback_OldTimestamp_400(t *testing.T) {
 	c, w := buildCtx(http.MethodPost, "/", "", "", "")
 	c.Request.Header.Set("X-Slack-Request-Timestamp", "1000") // epoch-relative stale ts
 	c.Request.Header.Set("X-Slack-Signature", "v0=irrelevant")
 	newSlackCallbackSvc("secret").HandleEvent(c)
-	assertJSONCode(t, w, http.StatusBadRequest, "request_too_old")
+	assertJSONCode(t, w, http.StatusBadRequest, "BAD_REQUEST")
 }
 
-// TC-CB1-02: HandleEvent → 403 invalid_signature for fresh timestamp with wrong sig.
+// TC-CB1-02: HandleEvent → 403 (FORBIDDEN) for fresh timestamp with wrong sig.
 func TestSlackCallback_InvalidSignature_403(t *testing.T) {
 	ts := fmt.Sprintf("%d", time.Now().Unix())
 	c, w := buildCtx(http.MethodPost, "/", `{}`, "", "")
 	c.Request.Header.Set("X-Slack-Request-Timestamp", ts)
 	c.Request.Header.Set("X-Slack-Signature", "v0=badsignature")
 	newSlackCallbackSvc("my-signing-secret").HandleEvent(c)
-	assertJSONCode(t, w, http.StatusForbidden, "invalid_signature")
+	assertJSONCode(t, w, http.StatusForbidden, "FORBIDDEN")
 }
 
 // TC-CB1-03: HandleEvent → 200 for url_verification type.

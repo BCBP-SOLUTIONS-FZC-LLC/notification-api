@@ -3,8 +3,8 @@
 The Notification Inbox Service — the **notification delivery and inbox system of record** in the XpertPMS / Tender platform. Owns: persistent in-app notifications, unread counts and read state, push-device registration, Slack and Microsoft Teams integration lifecycle (OAuth install/revoke), per-tenant notification settings, the system-send entrypoint for background jobs, and the notification-type catalog.
 
 **Repository:** `github.com/BCBP-SOLUTIONS-FZC-LLC/notification-api`
-**Module:** Go 1.26.11 · private module · deployed as a **single binary** from one image (`cmd/server`)
-**Design:** Refines the XpertPMS Notification HLD §4; LLD **rev 0.4.0** (`docs/lld/notification-api-lld.md`) — where LLD and HLD disagree, HLD is authoritative.
+**Module:** Go 1.27.5 · private module · deployed as a **single binary** from one image (`cmd/server`)
+**Design:** Refines the XpertPMS Notification HLD §4; LLD **rev 0.6.0** (`docs/lld/lld-notification-api.md`) — where LLD and HLD disagree, HLD is authoritative.
 
 ---
 
@@ -313,7 +313,7 @@ No generic per-caller rate limiter exists in this service — inbound throttling
 
 ### Prerequisites
 
-- Go 1.26.11+
+- Go 1.27.5+
 - Docker (Postgres + Valkey — `make docker-up`)
 - `GOPRIVATE=github.com/BCBP-SOLUTIONS-FZC-LLC/*` (`GONOSUMDB` too) and an SSH key registered with the BCBP org
 - OpenBao running locally (or set `OPENBAO_ADDR`/`OPENBAO_TOKEN` to a dev instance)
@@ -353,7 +353,7 @@ make run            # start the server on :8080 (auto-migrates via RUN_MIGRATION
 | `make trivy` | Build image and Trivy-scan (CRITICAL/HIGH/UNKNOWN, fixed only); run by `pre-push` |
 | `make ci` | Full local gate: `fmt-check + vet + lint + guards + test-ci + build` |
 | `make mod-verify` | `go mod verify` |
-| `make vuln-check` | `govulncheck ./internal/...` |
+| `make vuln-check` | `govulncheck -mode=binary` on the compiled binary (source mode incompatible with go1.27 toolchain download; binary mode is authoritative) |
 | `make clean` | Remove `bin/`, `.coverage/`, coverage output files |
 
 ### Running a single test

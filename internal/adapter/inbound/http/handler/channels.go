@@ -63,8 +63,16 @@ func (h *ChannelsHandler) Channels(c *gin.Context) {
 		return
 	}
 
-	tID, _ := uuid.Parse(tenantID)
-	uID, _ := uuid.Parse(userID)
+	tID, err := uuid.Parse(tenantID)
+	if err != nil {
+		problemJSON(c, http.StatusBadRequest, "invalid_uuid", "tenant_id is not a valid UUID")
+		return
+	}
+	uID, err := uuid.Parse(userID)
+	if err != nil {
+		problemJSON(c, http.StatusBadRequest, "invalid_uuid", "user_id is not a valid UUID")
+		return
+	}
 	ctx := c.Request.Context()
 
 	type emailStatus struct {

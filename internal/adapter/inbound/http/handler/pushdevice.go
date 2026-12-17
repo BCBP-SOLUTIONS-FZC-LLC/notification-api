@@ -11,7 +11,6 @@ import (
 	pgcommon "github.com/BCBP-SOLUTIONS-FZC-LLC/platform-pgcommon/v2/pkg/pgcommon"
 	"github.com/gin-gonic/gin"
 	"github.com/google/uuid"
-	"github.com/jackc/pgx/v5"
 )
 
 // PushDeviceHandler covers U-7, U-8.
@@ -58,8 +57,7 @@ func (h *PushDeviceHandler) Register(c *gin.Context) {
 		AppVersion  *string `json:"app_version"`
 		DeviceLabel *string `json:"device_label"`
 	}
-	if err := c.ShouldBindJSON(&body); err != nil {
-		problemJSON(c, http.StatusBadRequest, "invalid_body", err.Error())
+	if !bindJSON(c, &body) {
 		return
 	}
 	if body.FCMToken == "" {
@@ -75,11 +73,19 @@ func (h *PushDeviceHandler) Register(c *gin.Context) {
 		return
 	}
 
-	tID, _ := uuid.Parse(tenantID)
-	uID, _ := uuid.Parse(userID)
+	tID, err := uuid.Parse(tenantID)
+	if err != nil {
+		problemJSON(c, http.StatusBadRequest, "invalid_uuid", "tenant_id is not a valid UUID")
+		return
+	}
+	uID, err := uuid.Parse(userID)
+	if err != nil {
+		problemJSON(c, http.StatusBadRequest, "invalid_uuid", "user_id is not a valid UUID")
+		return
+	}
 
 	var result domain.UpsertResult
-	err := runInTx(c.Request.Context(), h.pool, tenantID, userID, func(ctx context.Context, tx pgcommon.Tx) error {
+	err = runInTx(c.Request.Context(), h.pool, tenantID, userID, func(ctx context.Context, tx pgcommon.Tx) error {
 		var e error
 		result, e = h.repo.Register(ctx, tx, tID, uID,
 			body.Platform, body.FCMToken, body.AppVersion, body.DeviceLabel)
@@ -128,8 +134,16 @@ func (h *PushDeviceHandler) Remove(c *gin.Context) {
 		return
 	}
 
-	tID, _ := uuid.Parse(tenantID)
-	uID, _ := uuid.Parse(userID)
+	tID, err := uuid.Parse(tenantID)
+	if err != nil {
+		problemJSON(c, http.StatusBadRequest, "invalid_uuid", "tenant_id is not a valid UUID")
+		return
+	}
+	uID, err := uuid.Parse(userID)
+	if err != nil {
+		problemJSON(c, http.StatusBadRequest, "invalid_uuid", "user_id is not a valid UUID")
+		return
+	}
 
 	if err := runInTx(c.Request.Context(), h.pool, tenantID, userID, func(ctx context.Context, tx pgcommon.Tx) error {
 		return h.repo.Deactivate(ctx, tx, tID, uID, deviceID)
@@ -140,28 +154,41 @@ func (h *PushDeviceHandler) Remove(c *gin.Context) {
 	c.Status(http.StatusNoContent)
 }
 
-// runInTx is a local helper that sets the GUC and calls fn inside a transaction.
-// GUC is set on the context BEFORE RunInTx; the pool's GUCProvider picks it up
-// automatically on connection acquire.
+// runInTx runs fn inside a transaction with RLS GUCs applied.
+// When GUCBridgeMiddleware has already stored the full identity (tenantID +
+// userID + roles) in ctx via pgcommon.WithGUCSet, the pool's GUCSetFromContext
+// picks it up and tenantID/userID are unused — they serve as a fallback for
+// callers (e.g. /hooks) that run without ProtectedMiddlewares.
 func runInTx(ctx context.Context, pool *pgcommon.Pool, tenantID, userID string, fn func(context.Context, pgcommon.Tx) error) error {
-	gucCtx := pgcommon.WithGUCSet(ctx, pgcomdomain.GUCSet{TenantID: tenantID, UserID: userID})
-	return pgcommon.RunInTx(gucCtx, pool, pgx.TxOptions{}, func(ctx context.Context, tx pgx.Tx) error {
-		return fn(ctx, tx)
-	})
+	if g, ok := pgcommon.GUCSetFromContext(ctx); !ok || g.TenantID == "" {
+		ctx = pgcommon.WithGUCSet(ctx, pgcomdomain.GUCSet{TenantID: tenantID, UserID: userID})
+	}
+	return pgcommon.RunInTx(ctx, pool, pgcommon.TxOptions{}, fn)
 }
 
-// runInTxTenantOnly sets only TenantID GUC (for tenant-scoped reads without user).
+// runInTxTenantOnly is runInTx scoped to the tenant only (no userID GUC).
+// When GUCBridgeMiddleware has already stored the full identity in ctx, that
+// value (which includes userID + roles) is kept and tenantID is unused.
 func runInTxTenantOnly(ctx context.Context, pool *pgcommon.Pool, tenantID string, fn func(context.Context, pgcommon.Tx) error) error {
-	gucCtx := pgcommon.WithGUCSet(ctx, pgcomdomain.GUCSet{TenantID: tenantID})
-	return pgcommon.RunInTx(gucCtx, pool, pgx.TxOptions{}, func(ctx context.Context, tx pgx.Tx) error {
-		return fn(ctx, tx)
-	})
+	if g, ok := pgcommon.GUCSetFromContext(ctx); !ok || g.TenantID == "" {
+		ctx = pgcommon.WithGUCSet(ctx, pgcomdomain.GUCSet{TenantID: tenantID})
+	}
+	return pgcommon.RunInTx(ctx, pool, pgcommon.TxOptions{}, fn)
 }
 
-// runInTxNoGUC runs a transaction without setting any GUC (for suppression queries,
-// external ID lookups, etc. that do not require RLS).
+// runInTxForTenant always applies tenantID as the RLS GUC, overriding any
+// identity GUCBridgeMiddleware stored in ctx. Use for operator cross-tenant
+// routes where the target tenant (from the path param) differs from the
+// caller's own authenticated tenant — the guard in runInTxTenantOnly would
+// silently skip the override because GUCBridgeMiddleware already populated
+// the caller's own tenantID.
+func runInTxForTenant(ctx context.Context, pool *pgcommon.Pool, tenantID string, fn func(context.Context, pgcommon.Tx) error) error {
+	return pgcommon.RunInTx(pgcommon.WithGUCSet(ctx, pgcomdomain.GUCSet{TenantID: tenantID}), pool, pgcommon.TxOptions{}, fn)
+}
+
+// runInTxNoGUC runs a transaction without RLS GUCs (suppression queries,
+// external ID lookups). Clears any identity GUCBridgeMiddleware may have set
+// so the pool does not inject GUCs on the acquired connection.
 func runInTxNoGUC(ctx context.Context, pool *pgcommon.Pool, fn func(context.Context, pgcommon.Tx) error) error {
-	return pgcommon.RunInTx(ctx, pool, pgx.TxOptions{}, func(ctx context.Context, tx pgx.Tx) error {
-		return fn(ctx, tx)
-	})
+	return pgcommon.RunInTx(pgcommon.WithGUCSet(ctx, pgcomdomain.GUCSet{}), pool, pgcommon.TxOptions{}, fn)
 }

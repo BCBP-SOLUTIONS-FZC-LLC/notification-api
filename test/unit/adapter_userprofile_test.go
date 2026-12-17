@@ -27,7 +27,10 @@ func TestGetNotificationContext_Success_WithEmail(t *testing.T) {
 		assert.Equal(t, "tenant-id", r.Header.Get("x-tenant-id"))
 		assert.Equal(t, "notification-system", r.Header.Get("x-tenant-roles"))
 		w.Header().Set("Content-Type", "application/json")
-		_ = json.NewEncoder(w).Encode(userprofile.NotificationContext{UserID: "uid", Email: &email})
+		// Client expects {"users": [...]} envelope matching iam-user-profile response shape.
+		_ = json.NewEncoder(w).Encode(map[string]any{
+			"users": []userprofile.NotificationContext{{UserID: "uid", Email: &email}},
+		})
 	}))
 	defer srv.Close()
 

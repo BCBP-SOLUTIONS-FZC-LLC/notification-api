@@ -12,7 +12,7 @@ func TestRelink_MissingIdentity(t *testing.T) {
 	c, w := buildCtx(http.MethodPost, "/", "", "", "")
 	setParam(c, "provider", "slack")
 	newChatLinks().Relink(c)
-	assertJSONCode(t, w, http.StatusUnauthorized, "missing_identity_headers")
+	assertJSONCode(t, w, http.StatusUnauthorized, "UNAUTHORIZED")
 }
 
 // TC-U10-02: Relink → 400 for invalid provider.
@@ -20,7 +20,7 @@ func TestRelink_InvalidProvider(t *testing.T) {
 	c, w := buildCtx(http.MethodPost, "/", "", validTenant, validUser)
 	setParam(c, "provider", "discord")
 	newChatLinks().Relink(c)
-	assertJSONCode(t, w, http.StatusBadRequest, "invalid_provider")
+	assertJSONCode(t, w, http.StatusBadRequest, "BAD_REQUEST")
 }
 
 // TC-U10-03: Relink → panics (nil pool) for valid slack provider.
@@ -44,7 +44,7 @@ func TestConfirm_MissingIdentity(t *testing.T) {
 	c, w := buildCtx(http.MethodPost, "/", "", "", "")
 	setParam(c, "provider", "slack")
 	newChatLinks().Confirm(c)
-	assertJSONCode(t, w, http.StatusUnauthorized, "missing_identity_headers")
+	assertJSONCode(t, w, http.StatusUnauthorized, "UNAUTHORIZED")
 }
 
 // TC-U11-02: Confirm → 400 for invalid provider.
@@ -52,7 +52,7 @@ func TestConfirm_InvalidProvider(t *testing.T) {
 	c, w := buildCtx(http.MethodPost, "/", "", validTenant, validUser)
 	setParam(c, "provider", "whatsapp")
 	newChatLinks().Confirm(c)
-	assertJSONCode(t, w, http.StatusBadRequest, "invalid_provider")
+	assertJSONCode(t, w, http.StatusBadRequest, "BAD_REQUEST")
 }
 
 // TC-U11-03: Confirm → panics (nil pool) for valid provider.
@@ -68,7 +68,7 @@ func TestUnlink_MissingIdentity(t *testing.T) {
 	c, w := buildCtx(http.MethodDelete, "/", "", "", "")
 	setParam(c, "provider", "slack")
 	newChatLinks().Unlink(c)
-	assertJSONCode(t, w, http.StatusUnauthorized, "missing_identity_headers")
+	assertJSONCode(t, w, http.StatusUnauthorized, "UNAUTHORIZED")
 }
 
 // TC-U12-02: Unlink → 400 for invalid provider.
@@ -76,7 +76,7 @@ func TestUnlink_InvalidProvider(t *testing.T) {
 	c, w := buildCtx(http.MethodDelete, "/", "", validTenant, validUser)
 	setParam(c, "provider", "zoom")
 	newChatLinks().Unlink(c)
-	assertJSONCode(t, w, http.StatusBadRequest, "invalid_provider")
+	assertJSONCode(t, w, http.StatusBadRequest, "BAD_REQUEST")
 }
 
 // TC-U12-03: Unlink → panics (nil pool) for valid slack provider.

@@ -1,9 +1,10 @@
 package middleware
 
 import (
-	"net/http"
 	"strings"
 
+	gincommon "github.com/BCBP-SOLUTIONS-FZC-LLC/platform-gincommon/v2/pkg/gincommon"
+	"github.com/BCBP-SOLUTIONS-FZC-LLC/platform-gincommon/v2/pkg/problem"
 	"github.com/gin-gonic/gin"
 )
 
@@ -38,11 +39,7 @@ func RequireInternalCaller(allowedPrincipal string) gin.HandlerFunc {
 			return
 		}
 		if principalFromXFCC(c.GetHeader(headerXFCC)) != allowedPrincipal {
-			c.AbortWithStatusJSON(http.StatusForbidden, gin.H{
-				"status": http.StatusForbidden,
-				"code":   "insufficient_principal",
-				"detail": "this endpoint is only accessible from internal services",
-			})
+			gincommon.AbortWithProblem(c, problem.NewForbiddenError("this endpoint is only accessible from internal services"))
 			return
 		}
 		c.Next()
@@ -60,6 +57,7 @@ const (
 
 // Gin context keys set by RequireAuth (platform-gincommon) and read by handlers.
 // Keep in sync with platform-gincommon/v2's ContextMiddleware constants.
+// Also used by unit tests that inject identity without running the full middleware chain.
 const (
 	CtxUserID      = "user_id"
 	CtxTenantID    = "tenant_id"
@@ -72,11 +70,7 @@ const (
 func RequireTenantAdmin() gin.HandlerFunc {
 	return func(c *gin.Context) {
 		if !hasTenantAdminRole(c) {
-			c.AbortWithStatusJSON(http.StatusForbidden, gin.H{
-				"status": http.StatusForbidden,
-				"code":   "insufficient_role",
-				"detail": "tenant_admin or tenant_owner role required",
-			})
+			gincommon.AbortWithProblem(c, problem.NewForbiddenError("tenant_admin or tenant_owner role required"))
 			return
 		}
 		c.Next()
@@ -93,8 +87,14 @@ func hasTenantAdminRole(c *gin.Context) bool {
 	return false
 }
 
-// UserID returns the x-user-id from the gin context (set by platform-gincommon ContextMiddleware).
+// UserID returns the authenticated user ID using a three-level fallback:
+//  1. gincommon.RequestContext — set by platform-gincommon ProtectedMiddlewares (production)
+//  2. gin context key CtxUserID — set by unit tests that inject identity directly
+//  3. raw x-user-id header — fallback for /hooks and /integrations routes
 func UserID(c *gin.Context) string {
+	if rc, ok := gincommon.RequestContext(c); ok {
+		return rc.UserID
+	}
 	if v, ok := c.Get(CtxUserID); ok {
 		if s, ok := v.(string); ok {
 			return s
@@ -103,8 +103,12 @@ func UserID(c *gin.Context) string {
 	return c.GetHeader(HeaderUserID)
 }
 
-// TenantID returns the x-tenant-id from the gin context.
+// TenantID returns the authenticated tenant ID using the same three-level fallback
+// as UserID: RequestContext → gin context key → raw header.
 func TenantID(c *gin.Context) string {
+	if rc, ok := gincommon.RequestContext(c); ok {
+		return rc.TenantID
+	}
 	if v, ok := c.Get(CtxTenantID); ok {
 		if s, ok := v.(string); ok {
 			return s
@@ -113,8 +117,12 @@ func TenantID(c *gin.Context) string {
 	return c.GetHeader(HeaderTenantID)
 }
 
-// TenantRoles returns the parsed x-tenant-roles from the gin context.
+// TenantRoles returns the authenticated roles using the same three-level fallback
+// as UserID: RequestContext → gin context key → raw header.
 func TenantRoles(c *gin.Context) []string {
+	if rc, ok := gincommon.RequestContext(c); ok {
+		return rc.Roles
+	}
 	if v, ok := c.Get(CtxTenantRoles); ok {
 		if roles, ok := v.([]string); ok {
 			return roles

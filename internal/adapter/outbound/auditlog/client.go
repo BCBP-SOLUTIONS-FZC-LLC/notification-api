@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"time"
 
+	gincommon "github.com/BCBP-SOLUTIONS-FZC-LLC/platform-gincommon/v2/pkg/gincommon"
 	"github.com/google/uuid"
 )
 
@@ -80,7 +81,15 @@ func New(baseURL string) *Client {
 // post sends one AL-5 entry. idemSeed is hashed into a stable UUID v5.
 // GAP-FIX: previously sent "X-Caller-Role" header; iam-audit-log
 // IdentityBridgeMiddleware reads x-user-id / x-tenant-id / x-tenant-roles.
-func (c *Client) post(ctx context.Context, tenantID, idemSeed string, e auditEntry) error {
+func (c *Client) post(ctx context.Context, tenantID, idemSeed string, e auditEntry) (_ error) {
+	var err error
+	ctx, end := gincommon.StartSpan(ctx, "notification-api", "audit_log.post_entry",
+		gincommon.WithSpanKind(gincommon.SpanKindClient),
+		gincommon.WithSpanAttribute("peer.service", "iam-audit-log"),
+		gincommon.WithSpanAttribute("audit.entry_type", e.EntryType),
+	)
+	defer func() { end(err) }()
+
 	body, err := json.Marshal(e)
 	if err != nil {
 		return fmt.Errorf("audit marshal: %w", err)
@@ -99,6 +108,7 @@ func (c *Client) post(ctx context.Context, tenantID, idemSeed string, e auditEnt
 	req.Header.Set("x-tenant-id", tenantID)
 	req.Header.Set("x-tenant-roles", "notification-system")
 	req.Header.Set(idempotencyKeyHeader, idemKey.String())
+	gincommon.InjectTraceContext(ctx, req.Header)
 
 	resp, err := c.httpClient.Do(req)
 	if err != nil {
@@ -107,7 +117,8 @@ func (c *Client) post(ctx context.Context, tenantID, idemSeed string, e auditEnt
 	defer func() { _ = resp.Body.Close() }()
 
 	if resp.StatusCode >= 300 {
-		return fmt.Errorf("audit log returned %d for %s", resp.StatusCode, e.EntryType)
+		err = fmt.Errorf("audit log returned %d for %s", resp.StatusCode, e.EntryType)
+		return err
 	}
 	return nil
 }

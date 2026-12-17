@@ -30,7 +30,7 @@ func TestChannels_UserProfileUnavailable_Returns503(t *testing.T) {
 	c.Set(middleware.CtxTenantRoles, []string{})
 	h.Channels(c)
 
-	assertJSONCode(t, w, http.StatusServiceUnavailable, "dependency_unavailable")
+	assertJSONCode(t, w, http.StatusServiceUnavailable, "SERVICE_UNAVAILABLE")
 }
 
 // U-9-DEP-UNAVAIL-02: User Profile network error → 503
@@ -43,5 +43,5 @@ func TestChannels_UserProfileNetworkError_Returns503(t *testing.T) {
 	c, w := buildCtx(http.MethodGet, "/", "", tenantID, userID)
 	h.Channels(c)
 
-	assertJSONCode(t, w, http.StatusServiceUnavailable, "dependency_unavailable")
+	assertJSONCode(t, w, http.StatusServiceUnavailable, "SERVICE_UNAVAILABLE")
 }

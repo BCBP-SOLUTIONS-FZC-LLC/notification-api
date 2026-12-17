@@ -38,13 +38,26 @@ components:
   observability:
     in: internal/adapter/outbound/metrics
 
-  # Zap logger adapter — imported by inbound handlers for per-request logging.
+  # Zap logger adapter — imported by services and inbound adapters for
+  # per-request logging. Treated as a cross-cutting concern like observability.
   logadapter:
     in: internal/adapter/outbound/logger
 
-  # Inbound HTTP adapters (handlers, middleware, router).
-  adapters_inbound:
-    in: internal/adapter/inbound/http
+  # HTTP middleware: TenantID/UserID context extractors and role guards.
+  # Handlers import this package to read GUC-bridged identity fields.
+  adapters_middleware:
+    in: internal/adapter/inbound/http/middleware
+
+  # HTTP handlers — 13 Gin handler structs (U-*/T-*/O-*/CB-*/I-*/A-*).
+  # Import middleware for TenantID/UserID extractors; TeamsCallbackHandler
+  # additionally holds a *botframework.Validator.
+  adapters_handler:
+    in: internal/adapter/inbound/http/handler
+
+  # HTTP router — single Register() function that wires all 32 routes.
+  # Imports handler types, middleware guards, and the embedded AsyncAPI spec.
+  adapters_router:
+    in: internal/adapter/inbound/http/router
 
   # Bot Framework adapter (Slack HMAC + Teams JWT validators).
   botframework:
@@ -52,20 +65,25 @@ components:
 
   # Outbound adapters: postgres repo, Valkey, OpenBao, Audit Log, User Profile, SES.
   adapters_outbound:
-    in: internal/adapter/outbound/postgres
-    also: internal/adapter/outbound/valkey
-    also: internal/adapter/outbound/openbao
-    also: internal/adapter/outbound/auditlog
-    also: internal/adapter/outbound/userprofile
-    also: internal/adapter/outbound/ses
+    in:
+      - internal/adapter/outbound/postgres
+      - internal/adapter/outbound/valkey
+      - internal/adapter/outbound/openbao
+      - internal/adapter/outbound/auditlog
+      - internal/adapter/outbound/userprofile
+      - internal/adapter/outbound/ses
 
-  # Composition root.
+  # Generated Swagger docs (make swag). Only the composition root imports this.
+  swaggerdocs:
+    in: docs/swagger
+
+  # Composition root — all files live under cmd/server/.
   cmd:
-    in: cmd
+    in: cmd/server
 
 deps:
   domain:
-    mayDependOn: []
+    anyVendorDeps: true
 
   port:
     mayDependOn:
@@ -76,6 +94,10 @@ deps:
       - domain
       - port
       - observability
+      # logadapter is a cross-cutting concern (same as observability): services
+      # use logger.FromContext(ctx) for best-effort warning logs on non-critical
+      # paths (Slack/Teams revocation, OpenBao cleanup). Intentional exception.
+      - logadapter
 
   apispec:
     anyVendorDeps: true
@@ -85,16 +107,35 @@ deps:
       - port
 
   logadapter:
-    mayDependOn: []
+    anyVendorDeps: true
 
-  adapters_inbound:
+  adapters_middleware:
+    mayDependOn:
+      - port
+      - domain
+
+  adapters_handler:
     mayDependOn:
       - service
       - port
       - domain
       - observability
       - logadapter
+      - adapters_middleware
+      - botframework
       - adapters_outbound
+
+  adapters_router:
+    mayDependOn:
+      - adapters_handler
+      - adapters_middleware
+      - service
+      - port
+      - domain
+      - observability
+      - logadapter
+      - apispec
+      - botframework
 
   botframework:
     mayDependOn:
@@ -105,10 +146,16 @@ deps:
     mayDependOn:
       - port
       - domain
+      - logadapter
+
+  swaggerdocs:
+    anyVendorDeps: true
 
   cmd:
     mayDependOn:
-      - adapters_inbound
+      - adapters_handler
+      - adapters_middleware
+      - adapters_router
       - botframework
       - adapters_outbound
       - service
@@ -117,3 +164,4 @@ deps:
       - observability
       - logadapter
       - apispec
+      - swaggerdocs

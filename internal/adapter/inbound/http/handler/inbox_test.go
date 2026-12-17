@@ -19,28 +19,28 @@ func newInbox() *InboxHandler { return NewInboxHandler((*service.InboxService)(n
 func TestInboxList_MissingTenant(t *testing.T) {
 	c, w := buildCtx(http.MethodGet, "/", "", "", validUser)
 	newInbox().List(c)
-	assertJSONCode(t, w, http.StatusUnauthorized, "missing_identity_headers")
+	assertJSONCode(t, w, http.StatusUnauthorized, "UNAUTHORIZED")
 }
 
 // TC-U1-02: List → 401 when userID is missing.
 func TestInboxList_MissingUser(t *testing.T) {
 	c, w := buildCtx(http.MethodGet, "/", "", validTenant, "")
 	newInbox().List(c)
-	assertJSONCode(t, w, http.StatusUnauthorized, "missing_identity_headers")
+	assertJSONCode(t, w, http.StatusUnauthorized, "UNAUTHORIZED")
 }
 
 // TC-U1-03: List → 401 when tenantID is not a valid UUID.
 func TestInboxList_InvalidTenantUUID(t *testing.T) {
 	c, w := buildCtx(http.MethodGet, "/", "", "not-a-uuid", validUser)
 	newInbox().List(c)
-	assertJSONCode(t, w, http.StatusUnauthorized, "missing_identity_headers")
+	assertJSONCode(t, w, http.StatusUnauthorized, "UNAUTHORIZED")
 }
 
 // TC-U1-04: List → 401 when userID is not a valid UUID.
 func TestInboxList_InvalidUserUUID(t *testing.T) {
 	c, w := buildCtx(http.MethodGet, "/", "", validTenant, "not-a-uuid")
 	newInbox().List(c)
-	assertJSONCode(t, w, http.StatusUnauthorized, "missing_identity_headers")
+	assertJSONCode(t, w, http.StatusUnauthorized, "UNAUTHORIZED")
 }
 
 // TC-U1-05: List → 400 when limit < 1.
@@ -48,7 +48,7 @@ func TestInboxList_LimitTooLow(t *testing.T) {
 	c, w := buildCtx(http.MethodGet, "/?limit=0", "", validTenant, validUser)
 	c.Request.URL.RawQuery = "limit=0"
 	newInbox().List(c)
-	assertJSONCode(t, w, http.StatusBadRequest, "invalid_limit")
+	assertJSONCode(t, w, http.StatusBadRequest, "BAD_REQUEST")
 }
 
 // TC-U1-06: List → 400 when limit > 100.
@@ -56,7 +56,7 @@ func TestInboxList_LimitTooHigh(t *testing.T) {
 	c, w := buildCtx(http.MethodGet, "/?limit=101", "", validTenant, validUser)
 	c.Request.URL.RawQuery = "limit=101"
 	newInbox().List(c)
-	assertJSONCode(t, w, http.StatusBadRequest, "invalid_limit")
+	assertJSONCode(t, w, http.StatusBadRequest, "BAD_REQUEST")
 }
 
 // TC-U1-07: List → 400 for unknown category.
@@ -64,7 +64,7 @@ func TestInboxList_InvalidCategory(t *testing.T) {
 	c, w := buildCtx(http.MethodGet, "/?category=invalid", "", validTenant, validUser)
 	c.Request.URL.RawQuery = "category=invalid"
 	newInbox().List(c)
-	assertJSONCode(t, w, http.StatusBadRequest, "invalid_category")
+	assertJSONCode(t, w, http.StatusBadRequest, "BAD_REQUEST")
 }
 
 // TC-U1-08: List → 400 for bad cursor (not valid base64).
@@ -72,7 +72,7 @@ func TestInboxList_InvalidCursor(t *testing.T) {
 	c, w := buildCtx(http.MethodGet, "/?cursor=!!bad!!", "", validTenant, validUser)
 	c.Request.URL.RawQuery = "cursor=!!bad!!"
 	newInbox().List(c)
-	assertJSONCode(t, w, http.StatusBadRequest, "invalid_cursor")
+	assertJSONCode(t, w, http.StatusBadRequest, "BAD_REQUEST")
 }
 
 // TC-U1-09: List → panics (nil svc) when validation passes; recover captures it.
@@ -87,7 +87,7 @@ func TestInboxList_ValidationPass_NilSvcPanics(t *testing.T) {
 func TestInboxUnreadCount_MissingIdentity(t *testing.T) {
 	c, w := buildCtx(http.MethodGet, "/", "", "", "")
 	newInbox().UnreadCount(c)
-	assertJSONCode(t, w, http.StatusUnauthorized, "missing_identity_headers")
+	assertJSONCode(t, w, http.StatusUnauthorized, "UNAUTHORIZED")
 }
 
 // TC-U3-02: UnreadCount → panics (nil svc) when identity is valid.
@@ -102,7 +102,7 @@ func TestInboxMarkRead_MissingIdentity(t *testing.T) {
 	c, w := buildCtx(http.MethodPost, "/", "", "", "")
 	setParam(c, "id", validNotif)
 	newInbox().MarkRead(c)
-	assertJSONCode(t, w, http.StatusUnauthorized, "missing_identity_headers")
+	assertJSONCode(t, w, http.StatusUnauthorized, "UNAUTHORIZED")
 }
 
 // TC-U4-02: MarkRead → 400 for invalid notifID UUID.
@@ -110,7 +110,7 @@ func TestInboxMarkRead_InvalidNotifUUID(t *testing.T) {
 	c, w := buildCtx(http.MethodPost, "/", "", validTenant, validUser)
 	setParam(c, "id", "not-a-uuid")
 	newInbox().MarkRead(c)
-	assertJSONCode(t, w, http.StatusBadRequest, "invalid_uuid")
+	assertJSONCode(t, w, http.StatusBadRequest, "BAD_REQUEST")
 }
 
 // TC-U4-03: MarkRead → panics (nil svc) when validation passes.
@@ -125,7 +125,7 @@ func TestInboxMarkRead_ValidationPass_NilSvcPanics(t *testing.T) {
 func TestInboxMarkAllRead_MissingIdentity(t *testing.T) {
 	c, w := buildCtx(http.MethodPost, "/", "", "", "")
 	newInbox().MarkAllRead(c)
-	assertJSONCode(t, w, http.StatusUnauthorized, "missing_identity_headers")
+	assertJSONCode(t, w, http.StatusUnauthorized, "UNAUTHORIZED")
 }
 
 // TC-U5-02: MarkAllRead → panics (nil svc) when identity is valid.
@@ -140,7 +140,7 @@ func TestInboxArchive_MissingIdentity(t *testing.T) {
 	c, w := buildCtx(http.MethodPost, "/", "", "", "")
 	setParam(c, "id", validNotif)
 	newInbox().Archive(c)
-	assertJSONCode(t, w, http.StatusUnauthorized, "missing_identity_headers")
+	assertJSONCode(t, w, http.StatusUnauthorized, "UNAUTHORIZED")
 }
 
 // TC-U6-02: Archive → 400 for invalid notifID UUID.
@@ -148,7 +148,7 @@ func TestInboxArchive_InvalidNotifUUID(t *testing.T) {
 	c, w := buildCtx(http.MethodPost, "/", "", validTenant, validUser)
 	setParam(c, "id", "bad-uuid")
 	newInbox().Archive(c)
-	assertJSONCode(t, w, http.StatusBadRequest, "invalid_uuid")
+	assertJSONCode(t, w, http.StatusBadRequest, "BAD_REQUEST")
 }
 
 // TC-U6-03: Archive → panics (nil svc) when validation passes.

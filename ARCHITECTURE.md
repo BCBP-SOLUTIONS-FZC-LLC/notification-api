@@ -2,7 +2,7 @@
 
 This document describes the internal structure, dependency rules, and runtime data flows of `notification-api`.
 
-`notification-api` is a **private Go service** (`github.com/BCBP-SOLUTIONS-FZC-LLC/notification-api`, Go 1.26.11) deployed as a containerised microservice, refining **XpertPMS Notification HLD §4** (LLD rev 0.4.0, `docs/lld/notification-api-lld.md`; where LLD and HLD disagree, HLD is authoritative). It owns the **notification inbox layer** of the Tender platform — persistent in-app notifications, unread counts, read state, push-device registration, Slack and Microsoft Teams integrations, tenant notification settings, the system-send entrypoint, and the notification-type catalog. It ships as a **single binary** from `cmd/server` (all 32 HTTP routes, graceful shutdown, /healthz + /readyz).
+`notification-api` is a **private Go service** (`github.com/BCBP-SOLUTIONS-FZC-LLC/notification-api`, Go 1.27.5) deployed as a containerised microservice, refining **XpertPMS Notification HLD §4** (LLD rev 0.6.0, `docs/lld/lld-notification-api.md`; where LLD and HLD disagree, HLD is authoritative). It owns the **notification inbox layer** of the Tender platform — persistent in-app notifications, unread counts, read state, push-device registration, Slack and Microsoft Teams integrations, tenant notification settings, the system-send entrypoint, and the notification-type catalog. It ships as a **single binary** from `cmd/server` (all 32 HTTP routes, graceful shutdown, /healthz + /readyz).
 
 **Does not own:** notification routing decisions (notification-router), outbox polling (notification-jobs), real-time badge delivery (Workflow Stream Gateway), Keycloak credentials or JWT issuance (Keycloak), display identity (IAM User Profile), audit records (IAM Audit Log), Slack/Teams bot-token storage on disk (OpenBao).
 
@@ -41,7 +41,7 @@ graph TD
         userprofile["userprofile/\nClient — GET /users/:id/profile to look up email for suppression checks (U-9)\nFail-open: suppression check is advisory"]
         ses["ses/ (via notification-common)\nEmail adapter for direct email sending (SES)"]
         metrics["metrics/metrics.go\nPrometheus metrics — three-tier Platform Observability Standard\nTier 1 (platform_*): request duration, error totals — platform-gincommon middleware\nTier 3 (notification_api_*): business outcomes (notifications_created_total,\n  notifications_read_total, slack_installs_total, teams_installs_total,\n  system_send_accepted_total, suppressed_total, unread_cache_hits_total,\n  unread_cache_lookups_total)\nLabeledRegisterer(gincommon.MetricsRegisterer(), environment)"]
-        logger_out["logger/\nZap structured logger via platform-gincommon\nCarries tenant_id, user_id, notification_id — never tokens or secrets"]
+        logger_out["logger/\nZap structured logger via platform-gincommon\nCarries tenant_id, user_id, notification_id — never tokens or secrets\npg_bridge.go — PGLogger adapter: maps gincommon.Logger (map fields) to pgcommon.domain.Logger (variadic Field)"]
     end
 
     subgraph core["Core  —  internal/core/"]
@@ -545,7 +545,7 @@ Alert rules in `deploy/monitoring/app-alerts.yml`. SLO rules in `deploy/monitori
 |---|---|---|
 | `notification-api` | `/notification-api` | HTTP server (`cmd/server`) — the image's `ENTRYPOINT`. Serves all 32 routes, /healthz, /readyz |
 
-Three-stage Dockerfile: `golang:1.26.12-alpine` builder → `debian:bookworm-slim` CA-cert patcher → `gcr.io/distroless/static-debian12:nonroot` runtime. Base images SHA-pinned in `Dockerfile` and `.docker-digests`; `validate-quality.yml` verifies the two match on every PR.
+Three-stage Dockerfile: `golang:1.27.5-alpine` builder → `debian:bookworm-slim` CA-cert patcher → `gcr.io/distroless/static-debian12:nonroot` runtime. Base images SHA-pinned in `Dockerfile` and `.docker-digests`; `validate-quality.yml` verifies the two match on every PR.
 
 Schema migration: Helm runs `notification-jobs`' migrate image as a pre-install/pre-upgrade Job. For local dev, `RUN_MIGRATIONS=true` causes the binary to apply migrations at startup via `notification-common/pkg/schema`.
 
@@ -630,13 +630,13 @@ internal/
     userprofile/       ← User email lookup client
     ses/               ← Email adapter (notification-common)
     metrics/           ← Prometheus registration (three-tier)
-    logger/            ← Zap logger adapter
+    logger/            ← Zap logger adapter; pg_bridge.go — PGLogger bridging gincommon.Logger → pgcommon.domain.Logger
 
 api/
   asyncapi.yaml        ← AsyncAPI 3.0 event contract (NotificationCreated, NotificationRead)
   embed.go             ← //go:embed asyncapi.yaml var AsyncAPI []byte
 
-docs/lld/              ← LLD rev 0.4.0
+docs/lld/              ← LLD rev 0.6.0
 docs/swagger/          ← OpenAPI 3.0 spec (make swag output — not hand-authored)
 docs/runbooks/         ← 9 per-alert operational runbooks
 docs/errors.md         ← Error code catalog (all RFC 9457 code strings)
@@ -682,6 +682,7 @@ test/
 
 | Library | Version | Purpose |
 |---|---|---|
-| `platform-gincommon/v2` | v2.9.0+ | HTTP middleware, Zap logging, OTel tracing, Prometheus metrics, Platform Observability Registry |
-| `platform-pgcommon/v2` | v2.2.0+ | pgx/v5 pool, GUC injection (RLS-1), per-transaction timeouts, SQLSTATE error helpers |
-| `notification-common` | latest | Domain types, notification catalog, `notifevents` (event envelope types), `notifmetrics`, `schema` (version gate), `store` (ncstore — `CancelPendingForIntegration`) |
+| `platform-gincommon/v2` | v2.11.1 | HTTP middleware, Zap logging, OTel tracing (`StartSpan`, `SetSpanAttribute`, `NewSpanTracer`), Prometheus metrics, Platform Observability Registry |
+| `platform-pgcommon/v2` | v2.2.1 | pgx/v5 pool (`PoolName`, `Logger`, `Tracer`), GUC injection (RLS-1), slow-query logging, per-query OTel spans, SQLSTATE helpers; `pgmetrics.InitWithIdentity` for Tier 1 `platform_db_*` metrics |
+| `platform-events/v2` | v2.5.0 | Transactional outbox (`outbox.Enqueue`), CloudEvents envelope, consumer-side dedup (`inbox.Handler`, `inbox.Store`) |
+| `notification-common` | latest | Domain types, notification catalog, `notifevents` (event envelope types), `notifmetrics`, `schema` (version gate), `store` (ncstore — `EnqueueEvent`, `CancelPendingForIntegration`) |

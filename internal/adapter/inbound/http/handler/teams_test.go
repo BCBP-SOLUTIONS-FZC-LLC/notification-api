@@ -15,14 +15,14 @@ func newTeams() *TeamsHandler {
 func TestTeamsInstall_MissingTenant(t *testing.T) {
 	c, w := buildCtx(http.MethodPost, "/", "", "", validUser)
 	newTeams().Install(c)
-	assertJSONCode(t, w, http.StatusUnauthorized, "missing_identity_headers")
+	assertJSONCode(t, w, http.StatusUnauthorized, "UNAUTHORIZED")
 }
 
 // TC-T8-02: Install → 401 when userID is missing.
 func TestTeamsInstall_MissingUser(t *testing.T) {
 	c, w := buildCtx(http.MethodPost, "/", "", validTenant, "")
 	newTeams().Install(c)
-	assertJSONCode(t, w, http.StatusUnauthorized, "missing_identity_headers")
+	assertJSONCode(t, w, http.StatusUnauthorized, "UNAUTHORIZED")
 }
 
 // TC-T8-03: Install → panics (nil svc) when identity is valid.
@@ -44,21 +44,21 @@ func TestTeamsCallback_NilSvcPanics(t *testing.T) {
 func TestTeamsSetDefaultChannel_MissingTenant(t *testing.T) {
 	c, w := buildCtx(http.MethodPut, "/", `{"channel_ref":"CH1"}`, "", "")
 	newTeams().SetDefaultChannel(c)
-	assertJSONCode(t, w, http.StatusUnauthorized, "missing_identity_headers")
+	assertJSONCode(t, w, http.StatusUnauthorized, "UNAUTHORIZED")
 }
 
 // TC-T10-02: SetDefaultChannel → 400 when channel_ref is empty.
 func TestTeamsSetDefaultChannel_EmptyChannelRef(t *testing.T) {
 	c, w := buildCtx(http.MethodPut, "/", `{"channel_ref":""}`, validTenant, "")
 	newTeams().SetDefaultChannel(c)
-	assertJSONCode(t, w, http.StatusBadRequest, "missing_field")
+	assertJSONCode(t, w, http.StatusBadRequest, "BAD_REQUEST")
 }
 
 // TC-T10-03: SetDefaultChannel → 400 for malformed JSON.
 func TestTeamsSetDefaultChannel_MalformedJSON(t *testing.T) {
 	c, w := buildCtx(http.MethodPut, "/", `{bad`, validTenant, "")
 	newTeams().SetDefaultChannel(c)
-	assertJSONCode(t, w, http.StatusBadRequest, "invalid_body")
+	assertJSONCode(t, w, http.StatusBadRequest, "VALIDATION_FAILED")
 }
 
 // TC-T10-04: SetDefaultChannel → panics (nil pool) when validation passes.
@@ -72,7 +72,7 @@ func TestTeamsSetDefaultChannel_ValidationPass_NilPoolPanics(t *testing.T) {
 func TestTeamsUninstall_MissingTenant(t *testing.T) {
 	c, w := buildCtx(http.MethodDelete, "/", "", "", "")
 	newTeams().Uninstall(c)
-	assertJSONCode(t, w, http.StatusUnauthorized, "missing_identity_headers")
+	assertJSONCode(t, w, http.StatusUnauthorized, "UNAUTHORIZED")
 }
 
 // TC-T11-02: Uninstall → panics (nil svc) when tenantID is valid.

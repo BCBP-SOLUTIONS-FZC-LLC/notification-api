@@ -15,7 +15,7 @@ func newSlack() *SlackHandler {
 func TestSlackListIntegrations_MissingTenant(t *testing.T) {
 	c, w := buildCtx(http.MethodGet, "/", "", "", "")
 	newSlack().ListIntegrations(c)
-	assertJSONCode(t, w, http.StatusUnauthorized, "missing_identity_headers")
+	assertJSONCode(t, w, http.StatusUnauthorized, "UNAUTHORIZED")
 }
 
 // TC-T3-02: ListIntegrations → panics (nil pool) when tenant is valid.
@@ -29,14 +29,14 @@ func TestSlackListIntegrations_WithTenant_NilPoolPanics(t *testing.T) {
 func TestSlackInstall_MissingTenant(t *testing.T) {
 	c, w := buildCtx(http.MethodPost, "/", "", "", validUser)
 	newSlack().Install(c)
-	assertJSONCode(t, w, http.StatusUnauthorized, "missing_identity_headers")
+	assertJSONCode(t, w, http.StatusUnauthorized, "UNAUTHORIZED")
 }
 
 // TC-T4-02: Install → 401 when userID is missing.
 func TestSlackInstall_MissingUser(t *testing.T) {
 	c, w := buildCtx(http.MethodPost, "/", "", validTenant, "")
 	newSlack().Install(c)
-	assertJSONCode(t, w, http.StatusUnauthorized, "missing_identity_headers")
+	assertJSONCode(t, w, http.StatusUnauthorized, "UNAUTHORIZED")
 }
 
 // TC-T4-03: Install → panics (nil svc) when identity is valid.
@@ -66,14 +66,14 @@ func TestSlackCallback_NoError_NilSvcPanics(t *testing.T) {
 func TestSlackSetDefaultChannel_MissingTenant(t *testing.T) {
 	c, w := buildCtx(http.MethodPut, "/", `{"channel_ref":"C123"}`, "", "")
 	newSlack().SetDefaultChannel(c)
-	assertJSONCode(t, w, http.StatusUnauthorized, "missing_identity_headers")
+	assertJSONCode(t, w, http.StatusUnauthorized, "UNAUTHORIZED")
 }
 
 // TC-T6-02: SetDefaultChannel → 400 when channel_ref is empty.
 func TestSlackSetDefaultChannel_EmptyChannelRef(t *testing.T) {
 	c, w := buildCtx(http.MethodPut, "/", `{"channel_ref":""}`, validTenant, "")
 	newSlack().SetDefaultChannel(c)
-	assertJSONCode(t, w, http.StatusBadRequest, "missing_field")
+	assertJSONCode(t, w, http.StatusBadRequest, "BAD_REQUEST")
 }
 
 // TC-T6-03: SetDefaultChannel → panics (nil pool) when validation passes.
@@ -87,7 +87,7 @@ func TestSlackSetDefaultChannel_ValidationPass_NilPoolPanics(t *testing.T) {
 func TestSlackUninstall_MissingTenant(t *testing.T) {
 	c, w := buildCtx(http.MethodDelete, "/", "", "", "")
 	newSlack().Uninstall(c)
-	assertJSONCode(t, w, http.StatusUnauthorized, "missing_identity_headers")
+	assertJSONCode(t, w, http.StatusUnauthorized, "UNAUTHORIZED")
 }
 
 // TC-T7-02: Uninstall → panics (nil svc) when tenantID is valid.

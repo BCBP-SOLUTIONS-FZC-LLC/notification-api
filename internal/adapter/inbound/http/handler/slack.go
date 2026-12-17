@@ -3,6 +3,7 @@ package handler
 import (
 	"context"
 	"net/http"
+	"strings"
 
 	"github.com/BCBP-SOLUTIONS-FZC-LLC/notification-api/internal/adapter/inbound/http/middleware"
 	"github.com/BCBP-SOLUTIONS-FZC-LLC/notification-api/internal/adapter/outbound/auditlog"
@@ -50,7 +51,11 @@ func (h *SlackHandler) ListIntegrations(c *gin.Context) {
 		return
 	}
 
-	tID, _ := uuid.Parse(tenantID)
+	tID, err := uuid.Parse(tenantID)
+	if err != nil {
+		problemJSON(c, http.StatusBadRequest, "invalid_uuid", "tenant_id is not a valid UUID")
+		return
+	}
 	ctx := c.Request.Context()
 
 	var integrations []domain.ChatIntegration
@@ -166,14 +171,20 @@ func (h *SlackHandler) Callback(c *gin.Context) {
 		case "already_installed":
 			problemJSON(c, http.StatusConflict, "already_installed", "")
 		default:
-			if len(err.Error()) > len("slack_oauth_failed") &&
-				err.Error()[:len("slack_oauth_failed")] == "slack_oauth_failed" {
-				problemJSON(c, http.StatusBadGateway, "slack_oauth_failed", err.Error())
+			if strings.HasPrefix(err.Error(), "slack_oauth_failed") {
+				// Log the full upstream error server-side; never forward it to the client
+				// — it may contain Slack API error strings or internal endpoint details.
+				logger.FromGin(c).Warn("slack OAuth exchange failed",
+					map[string]interface{}{"error": err.Error()})
+				problemJSON(c, http.StatusBadGateway, "slack_oauth_failed", "Slack OAuth exchange failed")
 				return
 			}
-			if len(err.Error()) > len("openbao_unavailable") &&
-				err.Error()[:len("openbao_unavailable")] == "openbao_unavailable" {
-				problemJSON(c, http.StatusBadGateway, "openbao_unavailable", err.Error())
+			if strings.HasPrefix(err.Error(), "openbao_unavailable") {
+				// Log the full upstream error server-side; never forward it to the client
+				// — it may contain OpenBao KV paths that reveal tenant identity structure.
+				logger.FromGin(c).Warn("credential store unavailable during Slack callback",
+					map[string]interface{}{"error": err.Error()})
+				problemJSON(c, http.StatusBadGateway, "openbao_unavailable", "credential store unavailable")
 				return
 			}
 			problemJSON(c, http.StatusInternalServerError, "internal_error", err.Error())
@@ -219,8 +230,7 @@ func (h *SlackHandler) SetDefaultChannel(c *gin.Context) {
 	var body struct {
 		ChannelRef string `json:"channel_ref"`
 	}
-	if err := c.ShouldBindJSON(&body); err != nil {
-		problemJSON(c, http.StatusBadRequest, "invalid_body", err.Error())
+	if !bindJSON(c, &body) {
 		return
 	}
 	if body.ChannelRef == "" {
@@ -229,7 +239,11 @@ func (h *SlackHandler) SetDefaultChannel(c *gin.Context) {
 	}
 
 	ctx := c.Request.Context()
-	tID, _ := uuid.Parse(tenantID)
+	tID, err := uuid.Parse(tenantID)
+	if err != nil {
+		problemJSON(c, http.StatusBadRequest, "invalid_uuid", "tenant_id is not a valid UUID")
+		return
+	}
 
 	var updated bool
 	if err := runInTxTenantOnly(ctx, h.pool, tenantID, func(ctx context.Context, tx pgcommon.Tx) error {

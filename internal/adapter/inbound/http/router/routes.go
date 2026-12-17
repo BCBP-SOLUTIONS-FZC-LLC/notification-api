@@ -1,15 +1,29 @@
 package routes
 
 import (
+	"net/http"
+	"strings"
+
 	apicontract "github.com/BCBP-SOLUTIONS-FZC-LLC/notification-api/api"
 	"github.com/BCBP-SOLUTIONS-FZC-LLC/notification-api/internal/adapter/inbound/http/handler"
 	"github.com/BCBP-SOLUTIONS-FZC-LLC/notification-api/internal/adapter/inbound/http/middleware"
 	gincommon "github.com/BCBP-SOLUTIONS-FZC-LLC/platform-gincommon/v2/pkg/gincommon"
+	"github.com/BCBP-SOLUTIONS-FZC-LLC/platform-gincommon/v2/pkg/problem"
 	"github.com/gin-gonic/gin"
 	swaggerFiles "github.com/swaggo/files"
 	ginSwagger "github.com/swaggo/gin-swagger"
-	"strings"
 )
+
+// maxBodyBytes is the global request body size limit (1 MiB).
+// Exceeding it causes gincommon to return 413 payload_too_large.
+const maxBodyBytes = 1 << 20 // 1 MiB
+
+func bodyLimitMiddleware() gin.HandlerFunc {
+	return func(c *gin.Context) {
+		c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, maxBodyBytes)
+		c.Next()
+	}
+}
 
 // Handlers bundles all handler instances so Register can wire them in one call.
 type Handlers struct {
@@ -55,6 +69,10 @@ type Config struct {
 //	/hooks           ObservabilityMiddlewares only  (Slack HMAC / Teams Bot Framework JWT)
 //	/internal/v1     ObservabilityMiddlewares only  (Istio AuthorizationPolicy gate)
 func Register(r *gin.Engine, h Handlers, cfg Config) {
+	// Global body size limit — must be first to catch oversized payloads before
+	// any handler reads the body. gincommon maps *http.MaxBytesError → 413.
+	r.Use(bodyLimitMiddleware())
+
 	// Shared observability chain applied to every group.
 	obs := gincommon.ObservabilityMiddlewares(cfg.GincommonConfig)
 
@@ -219,14 +237,8 @@ func requireJSONContentType() gin.HandlerFunc {
 	return func(c *gin.Context) {
 		method := c.Request.Method
 		if method == "POST" || method == "PUT" || method == "PATCH" {
-			ct := c.ContentType()
-			if ct != "application/json" {
-				c.Header("Content-Type", "application/problem+json")
-				c.AbortWithStatusJSON(415, gin.H{
-					"status": 415,
-					"code":   "unsupported_media_type",
-					"detail": "Content-Type must be application/json",
-				})
+			if c.ContentType() != "application/json" {
+				gincommon.AbortWithProblem(c, problem.NewError(problem.TypeUnsupportedMediaType, "Content-Type must be application/json"))
 				return
 			}
 		}

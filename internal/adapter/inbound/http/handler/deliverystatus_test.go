@@ -14,7 +14,7 @@ func TestDeliveryStatusGet_MissingTenant(t *testing.T) {
 	c, w := buildCtx(http.MethodGet, "/", "", "", "")
 	setParam(c, "id", validUser)
 	newDeliveryStatus().Get(c)
-	assertJSONCode(t, w, http.StatusUnauthorized, "missing_identity_headers")
+	assertJSONCode(t, w, http.StatusUnauthorized, "UNAUTHORIZED")
 }
 
 // TC-T12-02: Get → 400 when user :id is not a valid UUID.
@@ -22,7 +22,7 @@ func TestDeliveryStatusGet_InvalidUserUUID(t *testing.T) {
 	c, w := buildCtx(http.MethodGet, "/", "", validTenant, "")
 	setParam(c, "id", "not-a-uuid")
 	newDeliveryStatus().Get(c)
-	assertJSONCode(t, w, http.StatusBadRequest, "invalid_uuid")
+	assertJSONCode(t, w, http.StatusBadRequest, "BAD_REQUEST")
 }
 
 // TC-T12-03: Get → panics (nil upClient) when both tenant and valid user UUID present.

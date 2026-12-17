@@ -115,7 +115,7 @@ func TestInboxList_ServiceError_Returns500(t *testing.T) {
 	h := NewInboxHandler(svc)
 	c, w := buildCtx(http.MethodGet, "/", "", validTenant, validUser)
 	h.List(c)
-	assertJSONCode(t, w, http.StatusInternalServerError, "internal_error")
+	assertJSONCode(t, w, http.StatusInternalServerError, "INTERNAL_ERROR")
 }
 
 // TC-U3-COUNT: UnreadCount → 200 with count.
@@ -136,7 +136,7 @@ func TestInboxUnreadCount_ServiceError_Returns500(t *testing.T) {
 	h := NewInboxHandler(svc)
 	c, w := buildCtx(http.MethodGet, "/", "", validTenant, validUser)
 	h.UnreadCount(c)
-	assertJSONCode(t, w, http.StatusInternalServerError, "internal_error")
+	assertJSONCode(t, w, http.StatusInternalServerError, "INTERNAL_ERROR")
 }
 
 // TC-U4-SUCCESS: MarkRead → 204 on success.
@@ -159,7 +159,7 @@ func TestInboxMarkRead_NotFound_Returns404(t *testing.T) {
 	c, w := buildCtx(http.MethodPost, "/", "", validTenant, validUser)
 	setParam(c, "id", validNotif)
 	h.MarkRead(c)
-	assertJSONCode(t, w, http.StatusNotFound, "notification_not_found")
+	assertJSONCode(t, w, http.StatusNotFound, "NOT_FOUND")
 }
 
 // TC-U4-INVALUUID-HANDLER: MarkRead → 400 from handler UUID parse (before service call).
@@ -169,7 +169,7 @@ func TestInboxMarkRead_HandlerInvalidUUID_Returns400(t *testing.T) {
 	c, w := buildCtx(http.MethodPost, "/", "", validTenant, validUser)
 	setParam(c, "id", "bad-uuid") // handler rejects before calling svc
 	h.MarkRead(c)
-	assertJSONCode(t, w, http.StatusBadRequest, "invalid_uuid")
+	assertJSONCode(t, w, http.StatusBadRequest, "BAD_REQUEST")
 }
 
 // TC-U4-INVALUUID-SVC: MarkRead → 400 when SERVICE returns invalid_uuid (valid UUID passes handler).
@@ -179,7 +179,7 @@ func TestInboxMarkRead_ServiceInvalidUUID_Returns400(t *testing.T) {
 	c, w := buildCtx(http.MethodPost, "/", "", validTenant, validUser)
 	setParam(c, "id", validNotif) // valid UUID passes handler, service returns error
 	h.MarkRead(c)
-	assertJSONCode(t, w, http.StatusBadRequest, "invalid_uuid")
+	assertJSONCode(t, w, http.StatusBadRequest, "BAD_REQUEST")
 }
 
 // TC-U4-GENERICERR: MarkRead → 500 on generic service error.
@@ -189,7 +189,7 @@ func TestInboxMarkRead_GenericError_Returns500(t *testing.T) {
 	c, w := buildCtx(http.MethodPost, "/", "", validTenant, validUser)
 	setParam(c, "id", validNotif)
 	h.MarkRead(c)
-	assertJSONCode(t, w, http.StatusInternalServerError, "internal_error")
+	assertJSONCode(t, w, http.StatusInternalServerError, "INTERNAL_ERROR")
 }
 
 // TC-U5-SUCCESS: MarkAllRead → 204 on success.
@@ -210,7 +210,7 @@ func TestInboxMarkAllRead_ServiceError_Returns500(t *testing.T) {
 	h := NewInboxHandler(svc)
 	c, w := buildCtx(http.MethodPost, "/", "", validTenant, validUser)
 	h.MarkAllRead(c)
-	assertJSONCode(t, w, http.StatusInternalServerError, "internal_error")
+	assertJSONCode(t, w, http.StatusInternalServerError, "INTERNAL_ERROR")
 }
 
 // TC-U6-SUCCESS: Archive → 204 on success.
@@ -233,7 +233,7 @@ func TestInboxArchive_HandlerInvalidUUID_Returns400(t *testing.T) {
 	c, w := buildCtx(http.MethodPost, "/", "", validTenant, validUser)
 	setParam(c, "id", "bad")
 	h.Archive(c)
-	assertJSONCode(t, w, http.StatusBadRequest, "invalid_uuid")
+	assertJSONCode(t, w, http.StatusBadRequest, "BAD_REQUEST")
 }
 
 // TC-U6-INVALUUID-SVC: Archive → 400 when service returns invalid_uuid (valid UUID passes handler).
@@ -243,7 +243,7 @@ func TestInboxArchive_ServiceInvalidUUID_Returns400(t *testing.T) {
 	c, w := buildCtx(http.MethodPost, "/", "", validTenant, validUser)
 	setParam(c, "id", validNotif) // valid UUID passes handler, service returns error
 	h.Archive(c)
-	assertJSONCode(t, w, http.StatusBadRequest, "invalid_uuid")
+	assertJSONCode(t, w, http.StatusBadRequest, "BAD_REQUEST")
 }
 
 // TC-U6-ERR: Archive → 500 on generic service error.
@@ -253,7 +253,7 @@ func TestInboxArchive_ServiceError_Returns500(t *testing.T) {
 	c, w := buildCtx(http.MethodPost, "/", "", validTenant, validUser)
 	setParam(c, "id", validNotif)
 	h.Archive(c)
-	assertJSONCode(t, w, http.StatusInternalServerError, "internal_error")
+	assertJSONCode(t, w, http.StatusInternalServerError, "INTERNAL_ERROR")
 }
 
 // ── SlackHandler gap tests ────────────────────────────────────────────────
@@ -282,7 +282,7 @@ func TestSlackInstall_AlreadyInstalled_Returns409(t *testing.T) {
 	c, w := buildCtx(http.MethodPost, "/", "", validTenant, validUser)
 	c.Set("x-tenant-roles", "tenant_admin")
 	h.Install(c)
-	assertJSONCode(t, w, http.StatusConflict, "already_installed")
+	assertJSONCode(t, w, http.StatusConflict, "CONFLICT")
 }
 
 // TC-T4-GENERICERR: Install → 500 on generic service error.
@@ -292,7 +292,7 @@ func TestSlackInstall_ServiceError_Returns500(t *testing.T) {
 	c, w := buildCtx(http.MethodPost, "/", "", validTenant, validUser)
 	c.Set("x-tenant-roles", "tenant_admin")
 	h.Install(c)
-	assertJSONCode(t, w, http.StatusInternalServerError, "internal_error")
+	assertJSONCode(t, w, http.StatusInternalServerError, "INTERNAL_ERROR")
 }
 
 // TC-T5-SUCCESS: Callback → 302 redirect on success.
@@ -326,7 +326,7 @@ func TestSlackUninstall_NotInstalled_Returns404(t *testing.T) {
 	c, w := buildCtx(http.MethodDelete, "/", "", validTenant, validUser)
 	c.Set("x-tenant-roles", "tenant_admin")
 	h.Uninstall(c)
-	assertJSONCode(t, w, http.StatusConflict, "integration_not_installed")
+	assertJSONCode(t, w, http.StatusConflict, "CONFLICT")
 }
 
 // ── TeamsHandler gap tests ────────────────────────────────────────────────
@@ -355,7 +355,7 @@ func TestTeamsInstall_AlreadyInstalled_Returns409(t *testing.T) {
 	c, w := buildCtx(http.MethodPost, "/", "", validTenant, validUser)
 	c.Set("x-tenant-roles", "tenant_admin")
 	h.Install(c)
-	assertJSONCode(t, w, http.StatusConflict, "already_installed")
+	assertJSONCode(t, w, http.StatusConflict, "CONFLICT")
 }
 
 // TC-T11-SUCCESS: Teams Uninstall → 204.
@@ -378,7 +378,7 @@ func TestTeamsUninstall_NotInstalled_Returns404(t *testing.T) {
 	c, w := buildCtx(http.MethodDelete, "/", "", validTenant, validUser)
 	c.Set("x-tenant-roles", "tenant_admin")
 	h.Uninstall(c)
-	assertJSONCode(t, w, http.StatusConflict, "integration_not_installed")
+	assertJSONCode(t, w, http.StatusConflict, "CONFLICT")
 }
 
 // ── SystemSendHandler gap tests ───────────────────────────────────────────
@@ -403,7 +403,7 @@ func TestSystemSend_InvalidTypeCode_Returns400(t *testing.T) {
 	body := `{"type_code":"bad","tenant_id":"` + validTenant + `","recipients":[{"user_id":"` + validUser + `"}]}`
 	c, w := buildCtx(http.MethodPost, "/", body, "", "")
 	h.Send(c)
-	assertJSONCode(t, w, http.StatusBadRequest, "invalid_type_code")
+	assertJSONCode(t, w, http.StatusBadRequest, "BAD_REQUEST")
 }
 
 // TC-I1-ERR: SystemSend → 500 on generic error.
@@ -413,7 +413,7 @@ func TestSystemSend_ServiceError_Returns500(t *testing.T) {
 	body := `{"type_code":"tenant.integration_broken","tenant_id":"` + validTenant + `","recipients":[{"user_id":"` + validUser + `"}]}`
 	c, w := buildCtx(http.MethodPost, "/", body, "", "")
 	h.Send(c)
-	assertJSONCode(t, w, http.StatusInternalServerError, "internal_error")
+	assertJSONCode(t, w, http.StatusInternalServerError, "INTERNAL_ERROR")
 }
 
 // ── OperatorHandler catalogPreviewFn error-path gap tests ────────────────────
@@ -438,7 +438,7 @@ func TestOperatorPreview_InvalidTypeCode_Returns400(t *testing.T) {
 	setParam(c, "tenant_id", validTenant)
 	c.Request.URL.RawQuery = "type=password_reset&channel=email&locale=en"
 	h.Preview(c)
-	assertJSONCode(t, w, http.StatusBadRequest, "invalid_type_code")
+	assertJSONCode(t, w, http.StatusBadRequest, "BAD_REQUEST")
 }
 
 // TC-O1-08: Preview → 500 internal_error when catalogPreviewFn returns a generic error.
@@ -451,7 +451,7 @@ func TestOperatorPreview_CatalogGenericError_Returns500(t *testing.T) {
 	setParam(c, "tenant_id", validTenant)
 	c.Request.URL.RawQuery = "type=work.task_assigned&channel=push&locale=ar"
 	h.Preview(c)
-	assertJSONCode(t, w, http.StatusInternalServerError, "internal_error")
+	assertJSONCode(t, w, http.StatusInternalServerError, "INTERNAL_ERROR")
 }
 
 // ── SlackHandler Callback error-branch gap tests ──────────────────────────────
@@ -468,7 +468,7 @@ func TestSlackCallback_InvalidState_Returns400(t *testing.T) {
 	c, w := buildCtx(http.MethodGet, "/", "", "", "")
 	c.Request.URL.RawQuery = "code=abc&state=bad-state"
 	h.Callback(c)
-	assertJSONCode(t, w, http.StatusBadRequest, "invalid_state")
+	assertJSONCode(t, w, http.StatusBadRequest, "BAD_REQUEST")
 }
 
 // TC-T5-04: Callback → 409 already_installed when HandleCallback returns "already_installed".
@@ -478,7 +478,7 @@ func TestSlackCallback_AlreadyInstalled_Returns409(t *testing.T) {
 	c, w := buildCtx(http.MethodGet, "/", "", "", "")
 	c.Request.URL.RawQuery = "code=abc&state=xyz"
 	h.Callback(c)
-	assertJSONCode(t, w, http.StatusConflict, "already_installed")
+	assertJSONCode(t, w, http.StatusConflict, "CONFLICT")
 }
 
 // TC-T5-05: Callback → 502 slack_oauth_failed when HandleCallback returns
@@ -489,7 +489,7 @@ func TestSlackCallback_SlackOAuthFailed_Returns502(t *testing.T) {
 	c, w := buildCtx(http.MethodGet, "/", "", "", "")
 	c.Request.URL.RawQuery = "code=abc&state=xyz"
 	h.Callback(c)
-	assertJSONCode(t, w, http.StatusBadGateway, "slack_oauth_failed")
+	assertJSONCode(t, w, http.StatusBadGateway, "UPSTREAM_UNAVAILABLE")
 }
 
 // TC-T5-06: Callback → 502 openbao_unavailable when HandleCallback returns
@@ -500,7 +500,7 @@ func TestSlackCallback_OpenBaoUnavailable_Returns502(t *testing.T) {
 	c, w := buildCtx(http.MethodGet, "/", "", "", "")
 	c.Request.URL.RawQuery = "code=abc&state=xyz"
 	h.Callback(c)
-	assertJSONCode(t, w, http.StatusBadGateway, "openbao_unavailable")
+	assertJSONCode(t, w, http.StatusBadGateway, "UPSTREAM_UNAVAILABLE")
 }
 
 // TC-T5-07: Callback → 500 internal_error when HandleCallback returns a generic error.
@@ -510,7 +510,7 @@ func TestSlackCallback_GenericError_Returns500(t *testing.T) {
 	c, w := buildCtx(http.MethodGet, "/", "", "", "")
 	c.Request.URL.RawQuery = "code=abc&state=xyz"
 	h.Callback(c)
-	assertJSONCode(t, w, http.StatusInternalServerError, "internal_error")
+	assertJSONCode(t, w, http.StatusInternalServerError, "INTERNAL_ERROR")
 }
 
 // ── TeamsHandler Callback error-branch gap tests ──────────────────────────────
@@ -526,7 +526,7 @@ func TestTeamsCallback_AlreadyInstalled_Returns409(t *testing.T) {
 	c, w := buildCtx(http.MethodGet, "/", "", "", "")
 	c.Request.URL.RawQuery = "state=xyz&tenant=abc&admin_consent=True"
 	h.Callback(c)
-	assertJSONCode(t, w, http.StatusConflict, "already_installed")
+	assertJSONCode(t, w, http.StatusConflict, "CONFLICT")
 }
 
 // TC-T9-03: Teams Callback → 500 internal_error when HandleCallback returns a generic error.
@@ -536,7 +536,7 @@ func TestTeamsCallback_GenericError_Returns500(t *testing.T) {
 	c, w := buildCtx(http.MethodGet, "/", "", "", "")
 	c.Request.URL.RawQuery = "state=xyz&tenant=abc&admin_consent=True"
 	h.Callback(c)
-	assertJSONCode(t, w, http.StatusInternalServerError, "internal_error")
+	assertJSONCode(t, w, http.StatusInternalServerError, "INTERNAL_ERROR")
 }
 
 // TC-T9-04: Teams Callback → 400 invalid_state when HandleCallback returns "invalid_state".
@@ -546,7 +546,7 @@ func TestTeamsCallback_InvalidState_Returns400(t *testing.T) {
 	c, w := buildCtx(http.MethodGet, "/", "", "", "")
 	c.Request.URL.RawQuery = "state=bad&tenant=abc&admin_consent=True"
 	h.Callback(c)
-	assertJSONCode(t, w, http.StatusBadRequest, "invalid_state")
+	assertJSONCode(t, w, http.StatusBadRequest, "BAD_REQUEST")
 }
 
 // ── SlackCallbackHandler HandleEvent "request_too_old" via stubSlackSvc ───────
@@ -564,7 +564,7 @@ func TestSlackCallbackHandleEvent_RequestTooOld_Returns400(t *testing.T) {
 	c.Request.Header.Set("X-Slack-Request-Timestamp", "1000")
 	c.Request.Header.Set("X-Slack-Signature", "v0=irrelevant")
 	h.HandleEvent(c)
-	assertJSONCode(t, w, http.StatusBadRequest, "request_too_old")
+	assertJSONCode(t, w, http.StatusBadRequest, "BAD_REQUEST")
 }
 
 // TC-CB1-08: HandleEvent via stubSlackSvc → 403 invalid_signature on any other error.
@@ -575,7 +575,7 @@ func TestSlackCallbackHandleEvent_InvalidSignature_Returns403(t *testing.T) {
 	c.Request.Header.Set("X-Slack-Request-Timestamp", "9999999999")
 	c.Request.Header.Set("X-Slack-Signature", "v0=wrong")
 	h.HandleEvent(c)
-	assertJSONCode(t, w, http.StatusForbidden, "invalid_signature")
+	assertJSONCode(t, w, http.StatusForbidden, "FORBIDDEN")
 }
 
 // ── Additional coverage gap closers ──────────────────────────────────────
@@ -587,7 +587,7 @@ func TestResend_BadTenantUUID_Returns400(t *testing.T) {
 	setParam(c, "tenant_id", "not-a-uuid")
 	setParam(c, "delivery_id", validNotif)
 	h.Resend(c)
-	assertJSONCode(t, w, http.StatusBadRequest, "invalid_uuid")
+	assertJSONCode(t, w, http.StatusBadRequest, "BAD_REQUEST")
 }
 
 func TestResend_BadDeliveryUUID_Returns400(t *testing.T) {
@@ -596,7 +596,7 @@ func TestResend_BadDeliveryUUID_Returns400(t *testing.T) {
 	setParam(c, "tenant_id", validTenant)
 	setParam(c, "delivery_id", "not-a-uuid")
 	h.Resend(c)
-	assertJSONCode(t, w, http.StatusBadRequest, "invalid_uuid")
+	assertJSONCode(t, w, http.StatusBadRequest, "BAD_REQUEST")
 }
 
 // SettingsHandler.Get — missing tenantID branch (85.7% → 100%)
@@ -604,7 +604,7 @@ func TestSettingsGet_MissingTenant_Returns401(t *testing.T) {
 	h := NewSettingsHandler(nil, nil)
 	c, w := buildCtx(http.MethodGet, "/", "", "", validUser)
 	h.Get(c)
-	assertJSONCode(t, w, http.StatusUnauthorized, "missing_identity_headers")
+	assertJSONCode(t, w, http.StatusUnauthorized, "UNAUTHORIZED")
 }
 
 // DeliveryStatusHandler.Get — upClient error branch (82.4% → ~90%)
@@ -617,7 +617,7 @@ func TestDeliveryStatusGet_UserProfileError_Returns503(t *testing.T) {
 	c, w := buildCtx(http.MethodGet, "/", "", validTenant, "")
 	setParam(c, "id", validUser)
 	h.Get(c)
-	assertJSONCode(t, w, http.StatusServiceUnavailable, "dependency_unavailable")
+	assertJSONCode(t, w, http.StatusServiceUnavailable, "SERVICE_UNAVAILABLE")
 }
 
 // ChatLinksHandler.Confirm — missing identity / invalid provider (82.4% → ~95%)
@@ -626,7 +626,7 @@ func TestChatLinksConfirm_MissingIdentity_Returns401(t *testing.T) {
 	c, w := buildCtx(http.MethodPost, "/", "", "", "")
 	setParam(c, "provider", "slack")
 	h.Confirm(c)
-	assertJSONCode(t, w, http.StatusUnauthorized, "missing_identity_headers")
+	assertJSONCode(t, w, http.StatusUnauthorized, "UNAUTHORIZED")
 }
 
 func TestChatLinksConfirm_InvalidProvider_Returns400(t *testing.T) {
@@ -634,7 +634,7 @@ func TestChatLinksConfirm_InvalidProvider_Returns400(t *testing.T) {
 	c, w := buildCtx(http.MethodPost, "/", "", validTenant, validUser)
 	setParam(c, "provider", "whatsapp")
 	h.Confirm(c)
-	assertJSONCode(t, w, http.StatusBadRequest, "invalid_provider")
+	assertJSONCode(t, w, http.StatusBadRequest, "BAD_REQUEST")
 }
 
 // ChatLinksHandler.Unlink — missing identity / invalid provider (87% → ~95%)
@@ -643,7 +643,7 @@ func TestChatLinksUnlink_MissingIdentity_Returns401(t *testing.T) {
 	c, w := buildCtx(http.MethodDelete, "/", "", "", "")
 	setParam(c, "provider", "slack")
 	h.Unlink(c)
-	assertJSONCode(t, w, http.StatusUnauthorized, "missing_identity_headers")
+	assertJSONCode(t, w, http.StatusUnauthorized, "UNAUTHORIZED")
 }
 
 func TestChatLinksUnlink_InvalidProvider_Returns400(t *testing.T) {
@@ -651,7 +651,7 @@ func TestChatLinksUnlink_InvalidProvider_Returns400(t *testing.T) {
 	c, w := buildCtx(http.MethodDelete, "/", "", validTenant, validUser)
 	setParam(c, "provider", "discord")
 	h.Unlink(c)
-	assertJSONCode(t, w, http.StatusBadRequest, "invalid_provider")
+	assertJSONCode(t, w, http.StatusBadRequest, "BAD_REQUEST")
 }
 
 // ChatLinksHandler.Relink — missing identity / invalid provider (88.5% → ~95%)
@@ -660,7 +660,7 @@ func TestChatLinksRelink_MissingIdentity_Returns401(t *testing.T) {
 	c, w := buildCtx(http.MethodPost, "/", "", "", "")
 	setParam(c, "provider", "teams")
 	h.Relink(c)
-	assertJSONCode(t, w, http.StatusUnauthorized, "missing_identity_headers")
+	assertJSONCode(t, w, http.StatusUnauthorized, "UNAUTHORIZED")
 }
 
 func TestChatLinksRelink_InvalidProvider_Returns400(t *testing.T) {
@@ -668,7 +668,7 @@ func TestChatLinksRelink_InvalidProvider_Returns400(t *testing.T) {
 	c, w := buildCtx(http.MethodPost, "/", "", validTenant, validUser)
 	setParam(c, "provider", "telegram")
 	h.Relink(c)
-	assertJSONCode(t, w, http.StatusBadRequest, "invalid_provider")
+	assertJSONCode(t, w, http.StatusBadRequest, "BAD_REQUEST")
 }
 
 // SlackHandler.ListIntegrations — missing tenantID (85.7% → 100%)
@@ -677,7 +677,7 @@ func TestSlackListIntegrations_MissingTenant_Returns401(t *testing.T) {
 	c, w := buildCtx(http.MethodGet, "/", "", "", validUser)
 	c.Set("x-tenant-roles", "tenant_admin")
 	h.ListIntegrations(c)
-	assertJSONCode(t, w, http.StatusUnauthorized, "missing_identity_headers")
+	assertJSONCode(t, w, http.StatusUnauthorized, "UNAUTHORIZED")
 }
 
 // SlackHandler.Uninstall — error codes (83.3% → ~95%)
@@ -687,7 +687,7 @@ func TestSlackUninstall_GenericError_Returns500(t *testing.T) {
 	c, w := buildCtx(http.MethodDelete, "/", "", validTenant, validUser)
 	c.Set("x-tenant-roles", "tenant_admin")
 	h.Uninstall(c)
-	assertJSONCode(t, w, http.StatusInternalServerError, "internal_error")
+	assertJSONCode(t, w, http.StatusInternalServerError, "INTERNAL_ERROR")
 }
 
 // TeamsHandler.Uninstall — error codes (83.3% → ~95%)
@@ -697,7 +697,7 @@ func TestTeamsUninstall_GenericError_Returns500(t *testing.T) {
 	c, w := buildCtx(http.MethodDelete, "/", "", validTenant, validUser)
 	c.Set("x-tenant-roles", "tenant_admin")
 	h.Uninstall(c)
-	assertJSONCode(t, w, http.StatusInternalServerError, "internal_error")
+	assertJSONCode(t, w, http.StatusInternalServerError, "INTERNAL_ERROR")
 }
 
 // PushDeviceHandler.Register — fcm_token too long (87.5% → ~95%)
@@ -710,7 +710,7 @@ func TestPushDeviceRegister_TokenTooLong_Returns400(t *testing.T) {
 	h := NewPushDeviceHandler(nil)
 	c, w := buildCtx(http.MethodPost, "/", body, validTenant, validUser)
 	h.Register(c)
-	assertJSONCode(t, w, http.StatusBadRequest, "missing_field")
+	assertJSONCode(t, w, http.StatusBadRequest, "BAD_REQUEST")
 }
 
 // PushDeviceHandler.Remove — bad UUID (88.2% → ~95%)
@@ -719,7 +719,7 @@ func TestPushDeviceRemove_BadUUID_Returns400(t *testing.T) {
 	c, w := buildCtx(http.MethodDelete, "/", "", validTenant, validUser)
 	setParam(c, "id", "not-a-uuid")
 	h.Remove(c)
-	assertJSONCode(t, w, http.StatusBadRequest, "invalid_uuid")
+	assertJSONCode(t, w, http.StatusBadRequest, "BAD_REQUEST")
 }
 
 // InboxHandler.List — cursor error branch (86.8% → ~95%)
@@ -728,7 +728,7 @@ func TestInboxList_InvalidCursor_Returns400(t *testing.T) {
 	h := NewInboxHandler(svc)
 	c, w := buildCtx(http.MethodGet, "/?cursor=!!!invalid-base64!!!", "", validTenant, validUser)
 	h.List(c)
-	assertJSONCode(t, w, http.StatusBadRequest, "invalid_cursor")
+	assertJSONCode(t, w, http.StatusBadRequest, "BAD_REQUEST")
 }
 
 // InboxHandler.Archive — service-level error (87.5% → ~95%)
@@ -737,7 +737,7 @@ func TestInboxArchive_MissingIdentity_Returns401(t *testing.T) {
 	c, w := buildCtx(http.MethodPost, "/", "", "", "")
 	setParam(c, "id", validNotif)
 	h.Archive(c)
-	assertJSONCode(t, w, http.StatusUnauthorized, "missing_identity_headers")
+	assertJSONCode(t, w, http.StatusUnauthorized, "UNAUTHORIZED")
 }
 
 // OperatorHandler.GetSuppression — missing address (88.2% → ~95%)
@@ -746,7 +746,7 @@ func TestGetSuppression_EmptyAddress_Returns400(t *testing.T) {
 	c, w := buildCtx(http.MethodGet, "/?address=", "", "", "")
 	c.Set("x-tenant-roles", "platform_operator")
 	h.GetSuppression(c)
-	assertJSONCode(t, w, http.StatusBadRequest, "missing_field")
+	assertJSONCode(t, w, http.StatusBadRequest, "BAD_REQUEST")
 }
 
 // OperatorHandler.DeleteSuppression — missing address (84% → ~90%)
@@ -755,7 +755,7 @@ func TestDeleteSuppression_EmptyAddress_Returns400(t *testing.T) {
 	c, w := buildCtx(http.MethodDelete, "/?address=", "", "", "")
 	c.Set("x-tenant-roles", "platform_operator")
 	h.DeleteSuppression(c)
-	assertJSONCode(t, w, http.StatusBadRequest, "missing_field")
+	assertJSONCode(t, w, http.StatusBadRequest, "BAD_REQUEST")
 }
 
 // slackCallbackSvcWithRevokeError wraps stubSlackSvc to override RevokeByExternalID.
@@ -812,7 +812,7 @@ func TestTeamsInstall_GenericError_Returns500(t *testing.T) {
 	c, w := buildCtx(http.MethodPost, "/", "", validTenant, validUser)
 	c.Set("x-tenant-roles", "tenant_admin")
 	h.Install(c)
-	assertJSONCode(t, w, http.StatusInternalServerError, "internal_error")
+	assertJSONCode(t, w, http.StatusInternalServerError, "INTERNAL_ERROR")
 }
 
 // TC-T5-CONSENTDENIED: Teams Callback → redirect on consent_denied.
@@ -834,5 +834,5 @@ func TestInboxArchive_Archive_NilSvcPanics(t *testing.T) {
 	c, w := buildCtx(http.MethodPost, "/", "", "", validUser)
 	setParam(c, "id", validNotif)
 	h.Archive(c) // tenantID empty → 401
-	assertJSONCode(t, w, http.StatusUnauthorized, "missing_identity_headers")
+	assertJSONCode(t, w, http.StatusUnauthorized, "UNAUTHORIZED")
 }

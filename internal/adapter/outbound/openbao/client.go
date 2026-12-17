@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"strings"
 
+	gincommon "github.com/BCBP-SOLUTIONS-FZC-LLC/platform-gincommon/v2/pkg/gincommon"
 	vault "github.com/hashicorp/vault/api"
 )
 
@@ -34,7 +35,13 @@ func New(addr, token string) (*Client, error) {
 // WriteSecret writes data to a KV v2 path.
 // path uses the format "mount/sub/path", e.g. "notification/tenants/<id>/slack".
 // The first path segment is treated as the KV mount name.
-func (c *Client) WriteSecret(ctx context.Context, path string, data map[string]any) error {
+func (c *Client) WriteSecret(ctx context.Context, path string, data map[string]any) (err error) {
+	ctx, end := gincommon.StartSpan(ctx, "notification-api", "openbao.write_secret",
+		gincommon.WithSpanKind(gincommon.SpanKindClient),
+		gincommon.WithSpanAttribute("peer.service", "openbao"),
+	)
+	defer func() { end(err) }()
+
 	mount, sub, err := splitPath(path)
 	if err != nil {
 		return err
@@ -45,7 +52,13 @@ func (c *Client) WriteSecret(ctx context.Context, path string, data map[string]a
 
 // DeleteSecret deletes a KV v2 secret at path (all versions).
 // Best-effort: callers should log the error but not fail on it.
-func (c *Client) DeleteSecret(ctx context.Context, path string) error {
+func (c *Client) DeleteSecret(ctx context.Context, path string) (err error) {
+	ctx, end := gincommon.StartSpan(ctx, "notification-api", "openbao.delete_secret",
+		gincommon.WithSpanKind(gincommon.SpanKindClient),
+		gincommon.WithSpanAttribute("peer.service", "openbao"),
+	)
+	defer func() { end(err) }()
+
 	mount, sub, err := splitPath(path)
 	if err != nil {
 		return err
@@ -55,7 +68,13 @@ func (c *Client) DeleteSecret(ctx context.Context, path string) error {
 
 // ReadSecret fetches the latest version of a KV v2 secret.
 // Returns nil, nil when the secret does not exist.
-func (c *Client) ReadSecret(ctx context.Context, path string) (map[string]any, error) {
+func (c *Client) ReadSecret(ctx context.Context, path string) (_ map[string]any, err error) {
+	ctx, end := gincommon.StartSpan(ctx, "notification-api", "openbao.read_secret",
+		gincommon.WithSpanKind(gincommon.SpanKindClient),
+		gincommon.WithSpanAttribute("peer.service", "openbao"),
+	)
+	defer func() { end(err) }()
+
 	mount, sub, err := splitPath(path)
 	if err != nil {
 		return nil, err

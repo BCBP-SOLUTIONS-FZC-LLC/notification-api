@@ -23,6 +23,10 @@ bf_cov.out
 go.work
 go.work.sum
 
+# WireMock stubs — only used by docker-compose for local dev; not part of the
+# production image.
+wiremock/
+
 # Local environment and secrets — must never enter the build context.
 .env
 .env-example

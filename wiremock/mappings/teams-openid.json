@@ -1,0 +1,44 @@
+{
+  "mappings": [
+    {
+      "name": "Teams OpenID config",
+      "request": {
+        "method": "GET",
+        "url": "/teams/openid-config"
+      },
+      "response": {
+        "status": 200,
+        "headers": {
+          "Content-Type": "application/json"
+        },
+        "jsonBody": {
+          "issuer": "https://api.botframework.com",
+          "jwks_uri": "http://localhost:3001/teams/jwks"
+        }
+      }
+    },
+    {
+      "name": "Teams JWKS",
+      "request": {
+        "method": "GET",
+        "url": "/teams/jwks"
+      },
+      "response": {
+        "status": 200,
+        "headers": {
+          "Content-Type": "application/json"
+        },
+        "jsonBody": {
+          "keys": [
+            {
+              "kid": "mock-teams-key-001",
+              "kty": "RSA",
+              "n": "ymiiowYciS3L-Hj5SUugkwSC1nZhmF2UqRo4sIYeLo_0VkTSBCJjqReBhicE7eLg08yXybn86KLPa1fXAyZNFRrNMTEiu1n3vHdyjfbXlYxQT9EPYeCmVcrVpN9rLb0b_XVgnLyfoTJqLTnNqUdhOY5niM1s9YaT7xMDJA-RZAA8Tty_lw4R0I3ajFAK9ax4VFqqR8Zq6J2-b5oD531RHBNuhrOVwVx7Lsx_HjgkwA6sPXF-zWnlLHNt7pFfiycGLV6HD2UFc6KU0aRqLhNIfS4Yosvh-NpivR7eFHE8RwPwZhEMRQoLa87JnXlBGdWTSMpNZofNCvYTsVasWV63QQ",
+              "e": "AQAB"
+            }
+          ]
+        }
+      }
+    }
+  ]
+}

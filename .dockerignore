@@ -18,6 +18,11 @@ test/
 .coverage/
 bf_cov.out
 
+# Go workspace files reference local absolute paths that don't exist inside the
+# Docker build container. Exclude them so the builder falls back to go.mod only.
+go.work
+go.work.sum
+
 # Local environment and secrets — must never enter the build context.
 .env
 .env-example

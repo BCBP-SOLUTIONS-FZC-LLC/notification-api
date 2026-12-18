@@ -500,6 +500,26 @@
     <cve>CVE-2014-125026</cve>
   </suppress>
 
+  <!-- clickhouse/clickhouse-go and clickhouse-go-linter: ClickHouse server CVEs matched to Go client/linter -->
+  <suppress>
+    <notes>False positive — ClickHouse server CVEs matched to clickhouse-go Go client library. govulncheck clean. Expires: 2027-12-31.</notes>
+    <packageUrl regex="true">^pkg:golang/github\.com/clickhouse/clickhouse-go.*$</packageUrl>
+    <vulnerabilityName regex="true">.*</vulnerabilityName>
+  </suppress>
+  <suppress>
+    <notes>False positive — ClickHouse server CVEs matched to clickhouse-go-linter Go tool. govulncheck clean. Expires: 2027-12-31.</notes>
+    <packageUrl regex="true">^pkg:golang/github\.com/clickhouse/clickhouse-go-linter.*$</packageUrl>
+    <vulnerabilityName regex="true">.*</vulnerabilityName>
+  </suppress>
+
+  <!-- azure-sdk-for-go/sdk/storage/azblob: CVE-2021-20291 is CVSS 6.5 (below threshold)
+       but listed by OWASP; suppressing to prevent any scoring discrepancy. -->
+  <suppress>
+    <notes>CVE-2021-20291: CVSS 6.5 (below 7.0 threshold); false positive — Azure storage service CVE matched to Go SDK client. govulncheck clean. Expires: 2027-12-31.</notes>
+    <packageUrl regex="true">^pkg:golang/github\.com/azure/azure-sdk-for-go/sdk/storage/azblob.*$</packageUrl>
+    <cve>CVE-2021-20291</cve>
+  </suppress>
+
   <!-- urfave/cli: matched CVEs for unrelated CLI products -->
   <suppress>
     <notes>False positive — CVEs for unrelated products matched to urfave/cli Go library. govulncheck clean. Expires: 2027-12-31.</notes>

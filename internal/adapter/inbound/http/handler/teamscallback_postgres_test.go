@@ -71,7 +71,22 @@ DO $$ BEGIN CREATE UNIQUE INDEX uq_chat_integration ON chat_integrations (tenant
 DO $$ BEGIN CREATE UNIQUE INDEX uq_chat_user ON chat_user_links (integration_id, user_id); EXCEPTION WHEN duplicate_object THEN NULL; END $$;
 ALTER TABLE chat_integrations ENABLE ROW LEVEL SECURITY;
 ALTER TABLE chat_integrations FORCE ROW LEVEL SECURITY;
-CREATE POLICY chat_int_tenant ON chat_integrations USING (tenant_id = current_setting('app.tenant_id', true)::uuid);
+-- Tenant-scoped reads: only when a GUC is set (normal user operations).
+CREATE POLICY chat_int_tenant ON chat_integrations
+  USING (
+    current_setting('app.tenant_id', true) IS NOT NULL
+    AND current_setting('app.tenant_id', true) <> ''
+    AND tenant_id = current_setting('app.tenant_id', true)::uuid
+  );
+-- System reads: bot-framework callbacks arrive without a tenant GUC because
+-- the platform tenant is not yet known (we look it up by external_tenant_id).
+-- runInTxNoGUC clears the GUC; this policy allows cross-tenant SELECT for that case.
+CREATE POLICY chat_int_system ON chat_integrations
+  FOR SELECT
+  USING (
+    current_setting('app.tenant_id', true) IS NULL
+    OR current_setting('app.tenant_id', true) = ''
+  );
 ALTER TABLE chat_user_links ENABLE ROW LEVEL SECURITY;
 ALTER TABLE chat_user_links FORCE ROW LEVEL SECURITY;
 CREATE POLICY chat_link_tenant ON chat_user_links USING (tenant_id = current_setting('app.tenant_id', true)::uuid);

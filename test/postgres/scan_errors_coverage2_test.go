@@ -120,13 +120,12 @@ func TestInboxRepo_MarkAllRead_ScanError_InsideLoop(t *testing.T) {
 // ── ChatRepo.ListIntegrations scan error inside loop ─────────────────────────
 
 // SC2-CHAT-01: ListIntegrations returns a scan error when a column type is
-// incompatible. Seeds one integration, then alters `state` to boolean so that
-// rows.Scan into &ci.State (string) fails during iteration.
+// incompatible. Seeds one integration, then changes `installed_at` from
+// timestamptz to text so that rows.Scan into &ci.InstalledAt (time.Time) fails.
 //
-// Note: `state` is an ENUM (integration_state). We use
-// ALTER TABLE ... TYPE text USING state::text to get a text column first
-// (which still scans fine), then TYPE boolean USING true (which does not scan
-// into a Go string). The two-step avoids direct enum→boolean cast issues.
+// We use installed_at rather than the enum column `state` (which has a DEFAULT
+// that blocks type changes) or `status` (which has a CHECK constraint). The
+// DROP DEFAULT / ALTER TYPE / restore sequence is safe on a test container.
 func TestChatRepo_ListIntegrations_ScanError_InsideLoop(t *testing.T) {
 	appPool, rawPool := setupTestDB(t)
 	r := &repo.ChatRepo{}
@@ -136,18 +135,18 @@ func TestChatRepo_ListIntegrations_ScanError_InsideLoop(t *testing.T) {
 
 	ctx := context.Background()
 
-	// Convert enum→text first (safe), then text→boolean (incompatible with Go string).
+	// Drop the default so the type change succeeds, then convert to text.
 	_, err := rawPool.Exec(ctx,
-		`ALTER TABLE chat_integrations ALTER COLUMN state TYPE text USING state::text`)
+		`ALTER TABLE chat_integrations ALTER COLUMN installed_at DROP DEFAULT`)
 	require.NoError(t, err)
 	_, err = rawPool.Exec(ctx,
-		`ALTER TABLE chat_integrations ALTER COLUMN state TYPE boolean USING (true)`)
+		`ALTER TABLE chat_integrations ALTER COLUMN installed_at TYPE text USING installed_at::text`)
 	require.NoError(t, err)
 	t.Cleanup(func() {
 		_, _ = rawPool.Exec(ctx,
-			`ALTER TABLE chat_integrations ALTER COLUMN state TYPE text USING CASE WHEN state THEN 'active' ELSE 'revoked' END`)
+			`ALTER TABLE chat_integrations ALTER COLUMN installed_at TYPE timestamptz USING installed_at::timestamptz`)
 		_, _ = rawPool.Exec(ctx,
-			`ALTER TABLE chat_integrations ALTER COLUMN state TYPE integration_state USING state::integration_state`)
+			`ALTER TABLE chat_integrations ALTER COLUMN installed_at SET DEFAULT now()`)
 	})
 
 	appCtx := withTenantCtx(tenantID.String())
@@ -155,14 +154,17 @@ func TestChatRepo_ListIntegrations_ScanError_InsideLoop(t *testing.T) {
 		_, e := r.ListIntegrations(ctx, tx, tenantID)
 		return e
 	})
-	require.Error(t, err, "ListIntegrations must propagate rows.Scan error on incompatible column type")
+	require.Error(t, err, "ListIntegrations must propagate rows.Scan error when installed_at is text instead of timestamptz")
 }
 
 // ── ChatRepo.GetUserLinksByTenantUser scan error inside loop ──────────────────
 
 // SC2-CHAT-02: GetUserLinksByTenantUser returns a scan error when a column type
-// is incompatible. Seeds a user link, then alters `status` to boolean so that
-// rows.Scan into &ul.Status (string) fails during iteration.
+// is incompatible. Seeds a user link, then changes `updated_at` from timestamptz
+// to text so that rows.Scan into &ul.UpdatedAt (time.Time) fails.
+//
+// `status` is not used here because it has a CHECK constraint that blocks the
+// type change. `updated_at` is a plain timestamptz with a DEFAULT.
 func TestChatRepo_GetUserLinksByTenantUser_ScanError_InsideLoop(t *testing.T) {
 	appPool, rawPool := setupTestDB(t)
 	r := &repo.ChatRepo{}
@@ -180,13 +182,18 @@ func TestChatRepo_GetUserLinksByTenantUser_ScanError_InsideLoop(t *testing.T) {
 		uuid.New(), tenantID, userID, integrationID)
 	require.NoError(t, err)
 
-	// Alter status column to make Scan fail.
+	// Drop default then convert updated_at to text so Scan into time.Time fails.
 	_, err = rawPool.Exec(ctx,
-		`ALTER TABLE chat_user_links ALTER COLUMN status TYPE boolean USING (true)`)
+		`ALTER TABLE chat_user_links ALTER COLUMN updated_at DROP DEFAULT`)
+	require.NoError(t, err)
+	_, err = rawPool.Exec(ctx,
+		`ALTER TABLE chat_user_links ALTER COLUMN updated_at TYPE text USING updated_at::text`)
 	require.NoError(t, err)
 	t.Cleanup(func() {
 		_, _ = rawPool.Exec(ctx,
-			`ALTER TABLE chat_user_links ALTER COLUMN status TYPE text USING CASE WHEN status THEN 'matched' ELSE 'unlinked' END`)
+			`ALTER TABLE chat_user_links ALTER COLUMN updated_at TYPE timestamptz USING updated_at::timestamptz`)
+		_, _ = rawPool.Exec(ctx,
+			`ALTER TABLE chat_user_links ALTER COLUMN updated_at SET DEFAULT now()`)
 	})
 
 	appCtx := withTenantCtx(tenantID.String())
@@ -194,7 +201,7 @@ func TestChatRepo_GetUserLinksByTenantUser_ScanError_InsideLoop(t *testing.T) {
 		_, e := r.GetUserLinksByTenantUser(ctx, tx, tenantID, userID)
 		return e
 	})
-	require.Error(t, err, "GetUserLinksByTenantUser must propagate rows.Scan error on incompatible column type")
+	require.Error(t, err, "GetUserLinksByTenantUser must propagate rows.Scan error when updated_at is text instead of timestamptz")
 }
 
 // ── PushDeviceRepo.ListActive scan error inside loop ──────────────────────────

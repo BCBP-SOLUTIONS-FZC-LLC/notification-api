@@ -1,0 +1,249 @@
+# notification-api — LLD §13 (Kubernetes resources), §10.2 (network),
+# §10.5 (secrets), §12 (configuration).
+# Install into namespace "notification" (helm-check renders with --namespace notification).
+
+nameOverride: ""
+fullnameOverride: ""
+
+image:
+  repository: ghcr.io/bcbp-solutions-fzc-llc/notification-api
+  tag: ""            # CI sets the git SHA; falls back to appVersion
+  pullPolicy: IfNotPresent
+
+# notification-common's migration binary — a separate image from the API.
+# Tag must be pinned to the notification-common release at deploy time.
+# The migrate hook runs /notification-migrate and exits; it never starts the API.
+migrateImage:
+  repository: ghcr.io/bcbp-solutions-fzc-llc/notification-migrate
+  tag: ""            # required: pin to the notification-common release (e.g. v1.0.0)
+  pullPolicy: IfNotPresent
+
+imagePullSecrets: []
+
+serviceAccount:
+  # ServiceAccount notification-api (CD-19): its SPIFFE identity is what
+  # notification-jobs admits on /internal/v1/* (I-1, Istio AuthorizationPolicy).
+  # No IRSA role needed: notification-api makes no AWS API calls; all event
+  # publishing goes through the outbox in notification-router (see deploy/iam/).
+  name: notification-api
+  annotations: {}
+
+service:
+  port: 8080
+  metricsPort: 9090
+
+# Deployment (§13.1): 2 replicas minimum, spread across AZs.
+replicaCount: 2
+# Shutdown: preStop sleep (endpoint removal propagates to the gateway and mesh),
+# then SIGTERM; the app drains HTTP and the pool within the rest of the period.
+terminationGracePeriodSeconds: 60
+preStopSleepSeconds: 10
+topologySpread:
+  enabled: true
+  maxSkew: 1
+  topologyKey: topology.kubernetes.io/zone
+
+resources:
+  requests:
+    cpu: 100m
+    memory: 256Mi
+  limits:
+    cpu: 500m
+    memory: 512Mi
+
+jobResources:
+  requests:
+    cpu: 50m
+    memory: 128Mi
+  limits:
+    cpu: 500m
+    memory: 256Mi
+
+# HPA (§13.1): CPU-based; no external metric (no webhook backlog in notification-api).
+autoscaling:
+  enabled: true
+  minReplicas: 2
+  maxReplicas: 4
+  targetCPUUtilizationPercentage: 70
+
+podDisruptionBudget:
+  minAvailable: 1
+
+# Istio (§10.2, §13.1). The server sidecar is a Kubernetes native sidecar
+# (Istio >= 1.24, Kubernetes >= 1.29). PeerAuthentication STRICT enforces mTLS
+# on all ports except the metrics port (PERMISSIVE for plaintext Prometheus).
+# staging and prod refuse to render with peerAuthentication, authorizationPolicy
+# or networkPolicy disabled (_helpers.tpl validate).
+istio:
+  peerAuthentication:
+    enabled: true
+  authorizationPolicy:
+    enabled: true
+  gatewayPrincipal: cluster.local/ns/gateway/sa/envoy-gateway
+  # I-1 (system-send): admitted only from notification-jobs (LLD §5.2, §5.4 I-1).
+  jobsPrincipal: cluster.local/ns/notification/sa/notification-jobs
+
+podAnnotations: {}
+podLabels: {}
+
+probes:
+  timeoutSeconds: 6
+  startup:
+    path: /healthz
+    periodSeconds: 5
+    failureThreshold: 24
+  liveness:
+    path: /healthz
+    periodSeconds: 15
+    failureThreshold: 3
+  readiness:
+    path: /readyz
+    periodSeconds: 10
+    failureThreshold: 3
+
+# Non-secret configuration (§12). Secrets come from OpenBao via External Secrets.
+env:
+  ENVIRONMENT: prod               # development | staging | production — used as the const label on every metric
+  PORT: "8080"
+  METRICS_PORT: "9090"
+  # Valkey/Redis endpoint for the unread-count cache (§6, U-3).
+  VALKEY_ADDR: ""                 # injected per env from GitHub environment variables
+  # OpenBao: notification-api calls it at runtime to store/read Slack bot tokens (T-5, T-7, CB-1).
+  OPENBAO_ADDR: ""                # injected per env
+  # Schema version gate (§4.5): must equal the notification-common version compiled into the binary.
+  # Set at deploy time to the pinned notification-common version; the server refuses to start if
+  # the applied schema is older.
+  NOTIFICATION_SCHEMA_MIN_VERSION: ""
+  # Downstream services (§3.3).
+  AUDIT_LOG_BASE_URL: http://iam-audit-log.iam.svc.cluster.local:8080
+  USER_PROFILE_BASE_URL: http://iam-user-profile.iam.svc.cluster.local:8080
+  APP_BASE_URL: https://app.bcbpsolutions.com
+  # Observability (§11).
+  OTEL_EXPORTER_OTLP_ENDPOINT: otel-collector.observability.svc.cluster.local:4317
+  OTEL_TRACES_SAMPLER_ARG: "0.2"
+
+# Plain values only the server gets, on top of env (none by default).
+serverEnv: {}
+
+# Secret keys (§10.5): never in values; OpenBao via External Secrets Operator.
+secretKeys:
+  server:
+    - DB_URL                  # notification_api role (RLS enforced, PgBouncer)
+    - VALKEY_PASSWORD         # Valkey AUTH token
+    - SLACK_CLIENT_ID         # Slack OAuth app credentials (T-4, T-5)
+    - SLACK_CLIENT_SECRET
+    - SLACK_SIGNING_SECRET    # Slack Events API HMAC verification (CB-1)
+    - SLACK_STATE_SECRET      # OAuth state HMAC (shared with Teams; T-4, T-8)
+    - TEAMS_BOT_APP_ID        # Teams Bot Framework app ID (CB-2)
+    - OPENBAO_TOKEN           # OpenBao service token for Slack bot token KV (T-5, T-7, CB-1)
+    - ADDR_HMAC_KEY           # 32-byte HMAC key for email address hashing (§4.3.7, ES-2)
+  # Schema owner DSN: direct-to-Postgres (not PgBouncer); only the migrate hook reads it.
+  migrate:
+    - MIGRATION_DATABASE_URL
+
+externalSecret:
+  enabled: true
+  secretStoreName: openbao
+  secretStoreKind: ClusterSecretStore
+  secretPath: notification/api
+  refreshInterval: 1h
+  targetSecretName: ""
+
+# Used only when externalSecret.enabled is false (dev): a pre-created Secret.
+existingSecret: ""
+
+# Migrate hook Job (§13.1, §19): pre-install / pre-upgrade hook that runs
+# notification-common's /notification-migrate binary. The migrate hook runs as
+# its own ServiceAccount (notification-api-migrate) with only the schema-owner
+# MIGRATION_DATABASE_URL — no Istio sidecar (direct Postgres, pre-mesh).
+migrate:
+  enabled: true
+  backoffLimit: 1
+  activeDeadlineSeconds: 480
+  existingSecret: ""   # externalSecret disabled only: Secret with MIGRATION_DATABASE_URL
+  env:
+    MIGRATE_TIMEOUT: 7m
+    ENVIRONMENT: prod
+
+# NetworkPolicy (§10.2).
+networkPolicy:
+  enabled: true
+  gatewayNamespace: gateway
+  monitoringNamespace: monitoring
+  observabilityNamespace: observability
+  istioNamespace: istio-system
+  iamNamespace: iam
+  iamPodNames:
+    - iam-audit-log
+    - iam-user-profile
+  # notification-jobs: I-1 (system-send) source; same namespace as this service.
+  jobsPodLabels:
+    app.kubernetes.io/name: notification-jobs
+  # Valkey/Redis cluster for the unread-count cache (§6, U-3).
+  valkeyNamespace: valkey
+  valkeyPodLabels:
+    app.kubernetes.io/name: valkey
+  # OpenBao: notification-api calls it at runtime for Slack bot tokens.
+  openBaoNamespace: platform
+  openBaoPodLabels:
+    app.kubernetes.io/name: openbao
+  # RDS / PgBouncer subnets. Required in staging and prod (the chart fails
+  # without it; the deploy pipeline sets it from NOTIFICATION_POSTGRES_CIDRS).
+  postgresCIDRs: []
+  postgresPort: 5432
+  pgbouncerPort: 6432
+  valkeyPort: 6379
+  openBaoPort: 8200
+  # Mesh egress gateway for Slack/Teams HTTPS; empty namespace = none.
+  egressGateway:
+    namespace: ""
+    podLabels: {}
+
+# Gateway API routes (§13.1): user, operator and callback routes.
+gateway:
+  enabled: true
+  parentRef:
+    name: platform-gateway
+    namespace: gateway
+    sectionName: https
+  hostnames: []
+  user:
+    rateLimitRPS: 20          # per tenant (x-tenant-id), user+tenant-admin routes
+    corsOrigins: []           # APP_BASE_URL origin
+  operator:
+    # Platform-realm jwt_authn provider for operator routes (OP-G2).
+    jwt:
+      provider: platform
+      issuer: ""
+      jwksURI: ""
+    # Every notification-api operator route (O-1 to O-3), LLD §5.3.
+    routes:
+      - { id: O-1,  method: GET,    path: "/api/v1/operator/tenants/:tenant_id/notifications/preview" }
+      - { id: O-2,  method: POST,   path: "/api/v1/operator/tenants/:tenant_id/deliveries/:delivery_id/resend" }
+      - { id: O-3G, method: GET,    path: "/api/v1/operator/email-suppressions" }
+      - { id: O-3D, method: DELETE, path: "/api/v1/operator/email-suppressions" }
+  # Provider callbacks: Slack Events API (CB-1) and Teams Bot Framework (CB-2).
+  # No JWT / ext_authz: signature verification inside the handler (§5.2, §13).
+  callback:
+    rateLimitRPS: 100         # per client IP; Slack can deliver high volumes
+
+# How Prometheus reaches /metrics (§13.1). Default plaintext: the platform's
+# Prometheus runs outside the mesh.
+metrics:
+  scrapeMode: plaintext     # plaintext | mesh
+  monitoringCIDRs: []       # plaintext only: Prometheus source ranges
+
+serviceMonitor:
+  enabled: true
+  interval: 30s
+  scrapeTimeout: 10s
+  additionalLabels: {}
+
+# §11.5 dashboard as a ConfigMap for Grafana's dashboard sidecar.
+dashboard:
+  enabled: true
+  namespace: ""   # empty: the release namespace
+
+nodeSelector: {}
+tolerations: []
+affinity: {}

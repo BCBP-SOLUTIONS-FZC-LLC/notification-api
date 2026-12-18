@@ -1,0 +1,43 @@
+# Invariants coverage
+
+Every invariant in `doc/lld/lld-notification-api.md`, where it is enforced,
+and which test proves it. Update this file in the same PR that implements or
+tests an invariant.
+
+Status: **pending** = not implemented · **partial** = enforced, test missing · **done** = enforced and tested.
+
+| Invariant | LLD § | Rule (abridged) | Enforced in | Test | Status |
+|---|---|---|---|---|---|
+| `NT-1` | §4.3.1 | `id` is always `notification-common/pkg/ids.NotificationID(source_event_id, user_id, type_code)` — never a random UUID. | `internal/service/systemsend.go` (UUIDv5 derivation) | `TestSystemSendService_*` | done |
+| `NT-2` | §4.3.1 | `created_at` is the source event's CloudEvents `time`, not `now()`. The partition key must be in every WHERE clause to avoid cross-partition fan-out. | `internal/repo/inbox.go` (all queries include `created_at` in WHERE); `internal/repo/delivery.go` | `test/postgres/inbox_repo_test.go`, `test/postgres/delivery_repo_test.go` | done |
+| `NT-3` | §4.3.1 | The API never modifies `title`, `body`, `deep_link`, or `collapse_count`. These are written once by the router and are immutable from the API's perspective. | No write paths for these fields in any handler or service | `test/postgres/inbox_repo_test.go` (read-only assertions) | done |
+| `DL-1` | §4.3.2 | The API may only transition `status` to `cancelled` (uninstall) or `pending` (resend). All other values are set by the dispatcher. | `internal/repo/delivery.go`; O-2 handler; T-7/T-11 uninstall via `store.CancelPendingForIntegration` | `test/postgres/delivery_repo_test.go` | done |
+| `DL-2` | §4.3.2 | A resend (O-2) is only valid when `status IN ('failed', 'cancelled')`; any other state returns `409 delivery_not_resendable`. | `internal/handler/operator.go` (pre-check before DB write) | `test/postgres/systemsend_service_test.go`, handler tests | pending |
+| `DL-3` | §4.3.2 | `notification_created_at` must equal the parent notification's `created_at` in every query to hit the correct partition and satisfy the FK. | `internal/repo/delivery.go` | `test/postgres/delivery_repo_test.go` | done |
+| `PD-1` | §4.3.3 | The same `fcm_token` re-registered by a different user transfers ownership — the existing active row is updated, not duplicated. | `internal/repo/pushdevice.go` (upsert on `uq_push_token_active`) | `test/postgres/pushdevice_repo_test.go` | done |
+| `PD-2` | §4.3.3 | `DELETE /api/v1/push-devices/:id` only sets `deactivated_at`; it never hard-deletes the row. | `internal/handler/pushdevice.go`; `internal/repo/pushdevice.go` | `test/postgres/pushdevice_repo_test.go` | done |
+| `CI-1` | §4.3.4 | `external_tenant_id` is set at insert from the OAuth callback payload and never updated. Tenant identity in callbacks is looked up from this field, never from request headers. | `internal/service/slack.go`, `internal/service/teams.go`; callback handlers look up by `external_tenant_id` | `test/postgres/slack_service_test.go`, `test/postgres/teams_service_test.go` | done |
+| `CI-2` | §4.3.4 | `secret_path` is written once at Slack install (T-5). The API deletes the OpenBao secret on uninstall (T-7) but leaves `secret_path` as-is in the DB row. | `internal/service/slack.go` | `test/postgres/slack_service_test.go` | done |
+| `CL-1` | §4.3.5 | Only a `matched` link may be confirmed (U-11). Any other `status` returns `409 link_not_matched` before any DB write. | `internal/handler/chatlinks.go` (status check before update) | `test/postgres/chatlinks_pushdevice_test.go` | done |
+| `CL-2` | §4.3.5 | `external_user_id` is set by the dispatcher (user-matching job). The API never writes to this column. | No `external_user_id` write path in any handler or repo | Compile-time (no such field in insert) | done |
+| `TS-1` | §4.3.6 | `record_version` is managed by the application — the upsert increments it via `record_version + 1`. A stale body `record_version` returns `409 version_conflict` with 0 rows updated. | `internal/repo/settings.go` (upsert with version check) | `test/postgres/settings_repo_test.go` | done |
+| `TS-2` | §4.3.6 | `external_content_level = NULL` means the tenant is following `residency_mode` dynamically. A PUT with `null` returns the row to follow-mode. | `internal/handler/settings.go`, `internal/repo/settings.go` | `test/postgres/settings_repo_test.go` | done |
+| `ES-1` | §4.3.7 | No handler may enumerate or bulk-operate on `email_suppressions`. Every call operates on exactly one `HMAC-SHA256` address hash via DEFINER functions. | `internal/repo/suppression.go` (single-hash calls only) | `test/postgres/suppression_repo_test.go` | done |
+| `ES-2` | §4.3.7 | The hash is always computed by `notification-common/pkg/addr.Hasher` with `ADDR_HMAC_KEY`. Plaintext email addresses never reach the database layer. | `cmd/server/wiring.go` (`addrHasherWrapper`); handler passes `[]byte` only | `test/postgres/suppression_repo_test.go` | done |
+| `OB-1` | §4.3.8 | The outbox INSERT is always inside the same `RunInTx` as the business DB mutation. An outbox row exists if and only if the state change committed. | `internal/service/inbox.go` (MarkRead/MarkAllRead); `internal/service/systemsend.go` | `test/postgres/inbox_service_test.go`, `test/postgres/systemsend_service_test.go` | done |
+| `OB-2` | §4.3.8 | The API never reads, updates, or deletes outbox rows. All writes go through `internal/repo/outbox.go`. | `internal/repo/outbox.go` (write-only repo); guard `NOT-OPS-2` | `make guards` | done |
+| `RLS-1` | §4.4 | Every transaction touching a tenant-scoped table calls `pgcommon.GUCSetFromContext` to set `app.tenant_id` before any query. Fail-closed. | `cmd/server/main.go` pool config; `internal/middleware/` GUC bridge | `test/postgres/harness_test.go` (cross-tenant isolation assertions) | done |
+| `RLS-2` | §4.4 | `email_suppressions`, `outbox_events`, and `processed_events` have no `tenant_id` and no RLS policy; protected by grant and DEFINER functions. | `internal/repo/suppression.go` (DEFINER function only); `internal/repo/outbox.go` | `test/postgres/suppression_repo_test.go` | done |
+| `RLS-3` | §4.4 | The system-send handler (I-1) sets `app.tenant_id` from the validated `tenant_id` body field. The Istio `AuthorizationPolicy` ensures only `notification-jobs` SA reaches this route. | `internal/service/systemsend.go` (GUC set before query); Helm `deploy/helm/templates/authorizationpolicy.yaml` | `test/postgres/systemsend_service_test.go` | done |
+| `API-1` | §5.1 | The service **never** trusts identity or tenant information from the request body. Authorization and RLS scoping come exclusively from `x-tenant-id`, `x-user-id`, `x-tenant-roles` headers injected by the gateway under mTLS. | `internal/middleware/tenant.go`; all handlers read context — never body fields — for identity | `test/postgres/handler_integration_test.go` | done |
+| `API-2` | §5.1 | For tenant-admin routes, `RequireTenantAdmin` middleware verifies `x-tenant-roles` contains `tenant_admin` or `tenant_owner` before the handler runs. No DB access on unauthorized calls. | `internal/middleware/operator.go` `RequireTenantAdmin` on T-* group | `test/postgres/handler_integration_test.go` | done |
+| `API-3` | §5.1 | Mutations with optimistic concurrency (T-2) check `record_version` from the body against the current DB row; a mismatch returns `409 version_conflict` with no DB change. | `internal/repo/settings.go` upsert with version condition | `test/postgres/settings_repo_test.go` | done |
+| `API-4` | §5.1 | The five `†` self-write routes (U-4, U-5, U-6, U-7, U-8) are exempt from `DENY_TENANT_READ_ONLY` by AuthZ Enrichment AE-54 (C-IAM-11). | Gateway policy — not enforced at the app layer | Helm `deploy/helm/templates/httproutes.yaml` | pending |
+| `NOT-OPS-1` | §3.2 | SQLSTATE literals and hand-rolled SQLState interfaces and session settings must go through `platform-pgcommon`. | `internal/repo/` (all error handling via `pgcommon.Is*`); `check-pgcommon.sh` guard | `make guards` | done |
+| `NOT-OPS-2` | §3.2 | Raw SQL on notification data-model tables only in `internal/repo/`; no direct SQL from services, handlers, or adapters. | `check-repo-access.sh` guard; enforced by pre-commit hook | `make guards` | done |
+
+Total: 27 invariants — 25 done, 2 pending (`DL-2`, `API-4`).
+
+`DL-2` is pending: the `409 delivery_not_resendable` pre-check in the O-2 handler needs an integration test that stages a non-resendable delivery and verifies the error code.
+
+`API-4` is pending: the AE-54 exemption is a gateway/AuthZ Enrichment concern, not enforced at the application layer. It is tracked in LLD §5.2 and confirmed in the IAM handoff doc.

@@ -1,0 +1,9 @@
+notification-api {{ .Chart.AppVersion }} in namespace {{ .Release.Namespace }}.
+
+- Schema version gate: NOTIFICATION_SCHEMA_MIN_VERSION={{ .Values.env.NOTIFICATION_SCHEMA_MIN_VERSION }}
+  (must match the notification-common version the binary was compiled against; §4.5)
+- Pre-upgrade migrate hook: {{ .Values.migrate.enabled }}
+  (notification-common's /notification-migrate image: {{ .Values.migrateImage.repository }}:{{ .Values.migrateImage.tag }})
+- Istio mTLS: peerAuthentication={{ .Values.istio.peerAuthentication.enabled }}
+- I-1 (system-send) admitted only from: {{ .Values.istio.jobsPrincipal }}
+- Operator routes: {{ len .Values.gateway.operator.routes }} (O-1 to O-3, §5.3)

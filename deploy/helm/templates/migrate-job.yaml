@@ -1,0 +1,98 @@
+{{- if .Values.migrate.enabled }}
+{{- $fullname := include "notification-api.fullname" . }}
+{{- $hookPre := "pre-install,pre-upgrade" }}
+# §13.1, §19: notification-common's /notification-migrate binary runs once per
+# release, before new replicas (pre-install / pre-upgrade hook), bringing the
+# notification schema to the version the binary was compiled against.
+#
+# Hooks run before the release's ordinary resources exist, so on the first
+# install neither the ServiceAccount notification-api nor the service Secret is
+# available. The Job therefore brings its own as hooks with lower weight: a
+# dedicated ServiceAccount (Postgres only: no mesh identity, no IRSA) and a
+# Secret holding only MIGRATION_DATABASE_URL. Both are deleted after the hooks
+# run, whether the Job succeeds or fails.
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: {{ $fullname }}-migrate
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "notification-api.labels" . | nindent 4 }}
+    app.kubernetes.io/component: migrate
+  annotations:
+    helm.sh/hook: {{ $hookPre }}
+    helm.sh/hook-weight: "-10"
+    helm.sh/hook-delete-policy: before-hook-creation,hook-succeeded,hook-failed
+automountServiceAccountToken: false
+{{- if .Values.externalSecret.enabled }}
+---
+apiVersion: external-secrets.io/v1beta1
+kind: ExternalSecret
+metadata:
+  name: {{ $fullname }}-migrate
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "notification-api.labels" . | nindent 4 }}
+    app.kubernetes.io/component: migrate
+  annotations:
+    helm.sh/hook: {{ $hookPre }}
+    helm.sh/hook-weight: "-10"
+    helm.sh/hook-delete-policy: before-hook-creation,hook-succeeded,hook-failed
+spec:
+  refreshInterval: {{ .Values.externalSecret.refreshInterval }}
+  secretStoreRef:
+    name: {{ .Values.externalSecret.secretStoreName }}
+    kind: {{ .Values.externalSecret.secretStoreKind }}
+  target:
+    name: {{ include "notification-api.migrateSecretName" . }}
+    creationPolicy: Owner
+  data:
+    {{- range .Values.secretKeys.migrate }}
+    - secretKey: {{ . }}
+      remoteRef:
+        key: {{ $.Values.externalSecret.secretPath }}
+        property: {{ . }}
+    {{- end }}
+{{- end }}
+---
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: {{ $fullname }}-migrate
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "notification-api.labels" . | nindent 4 }}
+    app.kubernetes.io/component: migrate
+  annotations:
+    helm.sh/hook: {{ $hookPre }}
+    helm.sh/hook-weight: "-5"
+    helm.sh/hook-delete-policy: before-hook-creation,hook-succeeded
+spec:
+  backoffLimit: {{ .Values.migrate.backoffLimit }}
+  activeDeadlineSeconds: {{ .Values.migrate.activeDeadlineSeconds }}
+  template:
+    metadata:
+      labels:
+        {{- include "notification-api.componentSelectorLabels" (dict "ctx" . "component" "migrate") | nindent 8 }}
+      annotations:
+        # Direct Postgres (not PgBouncer); no mesh service needed during
+        # the hook, and on a first install the mesh policies do not exist yet.
+        sidecar.istio.io/inject: "false"
+    spec:
+      restartPolicy: Never
+      serviceAccountName: {{ $fullname }}-migrate
+      automountServiceAccountToken: false
+      securityContext:
+        {{- include "notification-api.podSecurityContext" . | nindent 8 }}
+      containers:
+        - name: migrate
+          image: {{ include "notification-api.migrateImage" . }}
+          imagePullPolicy: {{ .Values.migrateImage.pullPolicy }}
+          command: ["/notification-migrate"]
+          env:
+            {{- include "notification-api.env" (dict "ctx" . "overrides" .Values.migrate.env "secretKeys" .Values.secretKeys.migrate "secretName" (include "notification-api.migrateSecretName" .)) | nindent 12 }}
+          resources:
+            {{- toYaml .Values.jobResources | nindent 12 }}
+          securityContext:
+            {{- include "notification-api.containerSecurityContext" . | nindent 12 }}
+{{- end }}

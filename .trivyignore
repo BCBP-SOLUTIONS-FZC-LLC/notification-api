@@ -1,0 +1,16 @@
+# Trivy CVE suppressions for notification-api.
+# Format: CVE-YYYY-NNNNN [expiry YYYY-MM-DD] # justification
+# Add an entry here only after the security review confirms the CVE is a
+# false positive or the fix is not yet available; include the ticket reference.
+
+# ca-certificates and tzdata: UNKNOWN-severity Debian LTS advisories in the
+# pinned distroless/static-debian12:nonroot base image. The runtime image only
+# contains the CA bundle copied from the certs stage (which already ships
+# 20250419~deb12u2 / 2026f-0+deb12u1), but Trivy reads the dpkg database
+# embedded in the pinned distroless layer, which still lists the old versions.
+# Remove these entries once distroless/static-debian12 is re-pinned to a digest
+# that includes deb12u2 ca-certificates and 2026f tzdata.
+DLA-4845-1 exp:2027-06-16 # ca-certificates: distroless base not yet updated; runtime .crt already patched
+DLA-4792-1 exp:2027-06-16 # tzdata: distroless base not yet updated; UNKNOWN severity
+DLA-4854-1 exp:2027-06-16 # tzdata: distroless base not yet updated; UNKNOWN severity
+DLA-4867-1 exp:2027-06-16 # tzdata: distroless base not yet updated; UNKNOWN severity

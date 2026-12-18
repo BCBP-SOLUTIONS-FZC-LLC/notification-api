@@ -1,0 +1,71 @@
+{{- if .Values.istio.authorizationPolicy.enabled }}
+# §13.1: I-1 from notification-jobs only; user, tenant-admin, callback and
+# operator routes from the gateway only; metrics per metrics.scrapeMode.
+# An ALLOW policy denies everything it does not match. Selects the server
+# pods only (component=server); the migrate pod takes no inbound traffic.
+apiVersion: security.istio.io/v1
+kind: AuthorizationPolicy
+metadata:
+  name: {{ include "notification-api.fullname" . }}
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "notification-api.labels" . | nindent 4 }}
+spec:
+  selector:
+    matchLabels:
+      {{- include "notification-api.componentSelectorLabels" (dict "ctx" . "component" "server") | nindent 6 }}
+  action: ALLOW
+  rules:
+    # I-1: system-send, mesh-only. Istio AuthorizationPolicy is the admission
+    # gate; the application layer does no JWT or header check on this route.
+    - from:
+        - source:
+            principals: [{{ .Values.istio.jobsPrincipal | quote }}]
+      to:
+        - operation:
+            methods: [POST]
+            paths: [/internal/v1/notifications/system]
+    # Gateway: user routes (U-*), catalog (A-1), tenant-admin routes (T-*),
+    # provider callbacks (CB-*), OAuth callbacks (integrations/*),
+    # operator routes (O-*), and the event contract endpoint.
+    - from:
+        - source:
+            principals: [{{ .Values.istio.gatewayPrincipal | quote }}]
+      to:
+        - operation:
+            paths:
+              - "/api/v1/*"
+              - "/hooks/*"
+              - "/integrations/*"
+              - "/asyncapi.yaml"
+    {{- if eq .Values.metrics.scrapeMode "mesh" }}
+    # Prometheus in the mesh: its peer identity's namespace.
+    - from:
+        - source:
+            namespaces: [{{ .Values.networkPolicy.monitoringNamespace | quote }}]
+      to:
+        - operation:
+            methods: [GET]
+            ports: [{{ .Values.service.metricsPort | quote }}]
+    {{- else }}
+    # Prometheus outside the mesh (metrics port is PERMISSIVE): no peer
+    # identity, so no namespace match. Admitted by IP when monitoringCIDRs
+    # is set; otherwise the NetworkPolicy limits the port to the monitoring
+    # namespace.
+    - to:
+        - operation:
+            methods: [GET]
+            ports: [{{ .Values.service.metricsPort | quote }}]
+      {{- with .Values.metrics.monitoringCIDRs }}
+      from:
+        - source:
+            ipBlocks:
+              {{- toYaml . | nindent 14 }}
+      {{- end }}
+    {{- end }}
+    # Kubelet probes and in-pod health checks.
+    - to:
+        - operation:
+            methods: [GET]
+            paths: [/healthz, /readyz]
+{{- end }}

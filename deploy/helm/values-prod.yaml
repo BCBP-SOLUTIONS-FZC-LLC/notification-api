@@ -1,0 +1,16 @@
+# Production. Account-specific values are not kept here: the deploy pipeline sets
+# VALKEY_ADDR, OPENBAO_ADDR, networkPolicy.postgresCIDRs and
+# NOTIFICATION_SCHEMA_MIN_VERSION from the production environment's variables.
+# The chart refuses to render prod without postgresCIDRs.
+env:
+  ENVIRONMENT: production
+  APP_BASE_URL: https://app.bcbpsolutions.com
+  VALKEY_ADDR: ""
+  OPENBAO_ADDR: ""
+  NOTIFICATION_SCHEMA_MIN_VERSION: ""
+externalSecret:
+  secretPath: notification/prod/api
+gateway:
+  hostnames: [api.bcbpsolutions.com]
+  user:
+    corsOrigins: [https://app.bcbpsolutions.com]

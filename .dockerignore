@@ -1,0 +1,45 @@
+# Git history and CI configuration are not needed in the build context.
+.git
+.github
+.githooks
+
+# Documentation.
+doc/
+docs/
+!docs/swagger/
+*.md
+README*
+
+# Test files are compiled at test time only; never in the production image.
+test/
+
+# Coverage artifacts.
+*.out
+.coverage/
+bf_cov.out
+
+# Go workspace files reference local absolute paths that don't exist inside the
+# Docker build container. Exclude them so the builder falls back to go.mod only.
+go.work
+go.work.sum
+
+# WireMock stubs — only used by docker-compose for local dev; not part of the
+# production image.
+wiremock/
+
+# Local environment and secrets — must never enter the build context.
+.env
+.env-example
+.go_private_token
+
+# Trivy suppression — not needed at build time.
+.trivyignore
+
+# Local tooling.
+.golangci.yml
+.metricslint.yaml
+Makefile
+docker-compose.yml
+
+# Binary output.
+bin/

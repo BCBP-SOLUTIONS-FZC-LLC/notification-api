@@ -1,0 +1,55 @@
+{
+  "mappings": [
+    {
+      "name": "Slack OAuth token exchange — success",
+      "request": {
+        "method": "POST",
+        "url": "/api/oauth.v2.access"
+      },
+      "response": {
+        "status": 200,
+        "headers": { "Content-Type": "application/json" },
+        "jsonBody": {
+          "ok": true,
+          "access_token": "xoxb-mock-bot-token-{{randomValue length=6 type='ALPHANUMERIC'}}",
+          "team": {
+            "id": "T-MOCK-{{randomValue length=8 type='ALPHANUMERIC'}}",
+            "name": "Mock Slack Workspace"
+          }
+        },
+        "transformers": ["response-template"]
+      }
+    },
+    {
+      "name": "Slack OAuth token exchange — bad code",
+      "request": {
+        "method": "POST",
+        "url": "/api/oauth.v2.access",
+        "bodyPatterns": [{ "contains": "code=bad" }]
+      },
+      "response": {
+        "status": 200,
+        "headers": { "Content-Type": "application/json" },
+        "jsonBody": {
+          "ok": false,
+          "error": "invalid_code"
+        }
+      }
+    },
+    {
+      "name": "Slack auth revoke — success",
+      "request": {
+        "method": "POST",
+        "url": "/api/auth.revoke"
+      },
+      "response": {
+        "status": 200,
+        "headers": { "Content-Type": "application/json" },
+        "jsonBody": {
+          "ok": true,
+          "revoked": true
+        }
+      }
+    }
+  ]
+}

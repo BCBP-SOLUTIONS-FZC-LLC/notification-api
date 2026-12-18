@@ -1,0 +1,709 @@
+{
+  "openapi": "3.0.3",
+  "info": {
+    "title": "notification-api",
+    "version": "1.0",
+    "description": "Notification API — in-app inbox, push device registration, Slack/Teams integration, provider callbacks, and operator management (LLD §5).\n\n**Identity.** Only from gateway- or mesh-injected `x-user-id`, `x-tenant-id` and `x-tenant-roles` (§5.1, API-1), never the body. Errors are RFC 9457 `application/problem+json` with the §17 error code.\n\n**Route groups.**\n- `/api/v1/notifications/*`, `/api/v1/me/*`, `/api/v1/push-devices/*`, `/api/v1/notification-types` — authenticated users (active tenant member).\n- `/api/v1/tenant/*` — tenant admins (`tenant_admin` or `tenant_owner`).\n- `/api/v1/operator/*` — platform operators (`platform_operator`; 403 until operator path is live).\n- `/hooks/*`, `/integrations/*/callback` — provider callbacks (Slack HMAC / Teams JWT, no gateway auth).\n- `/internal/v1/*` — mesh-only (`notification-jobs` SA; Istio `AuthorizationPolicy`).",
+    "contact": { "name": "BCBP Solutions" },
+    "license": { "name": "Proprietary" }
+  },
+  "servers": [
+    { "url": "https://api.bcbpsolutions.com", "description": "Production" },
+    { "url": "https://api.staging.bcbpsolutions.com", "description": "Staging" },
+    { "url": "https://api.dev.bcbpsolutions.com", "description": "Dev" }
+  ],
+  "security": [
+    { "UserID": [], "TenantID": [], "TenantRoles": [] }
+  ],
+  "paths": {
+    "/api/v1/notifications": {
+      "get": {
+        "tags": ["inbox"],
+        "summary": "U-1 — List inbox notifications (keyset-paginated)",
+        "description": "Returns up to `limit` notifications newest-first. Fetches `limit+1` to detect the next page. Partitioned table scanned with `idx_notif_inbox`. SLO: 100 ms p99.",
+        "parameters": [
+          { "name": "unread", "in": "query", "schema": { "type": "boolean" }, "description": "true = unread rows only" },
+          { "name": "category", "in": "query", "schema": { "type": "string", "enum": ["security","billing","usage","work","access","account","tenant"] } },
+          { "name": "cursor", "in": "query", "schema": { "type": "string" }, "description": "Opaque base64url cursor from previous page's next_cursor" },
+          { "name": "limit", "in": "query", "schema": { "type": "integer", "minimum": 1, "maximum": 100, "default": 20 } }
+        ],
+        "responses": {
+          "200": { "description": "OK", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/InboxListResponse" } } } },
+          "400": { "$ref": "#/components/responses/Problem" },
+          "401": { "$ref": "#/components/responses/Problem" }
+        }
+      }
+    },
+    "/api/v1/notifications/unread-count": {
+      "get": {
+        "tags": ["inbox"],
+        "summary": "U-3 — Unread notification count (badge)",
+        "description": "Valkey primary path (50 ms timeout); SQL fallback on cache miss or error. SLO: 30 ms p99. Read-only: no DB write, no Valkey write on the primary path.",
+        "responses": {
+          "200": { "description": "OK", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/UnreadCountResponse" } } } },
+          "401": { "$ref": "#/components/responses/Problem" }
+        }
+      }
+    },
+    "/api/v1/notifications/{id}/read": {
+      "post": {
+        "tags": ["inbox"],
+        "summary": "U-4 — Mark one notification read",
+        "description": "Exempt from DENY_TENANT_READ_ONLY (AE-54). One RunInTx: DB update + NotificationRead outbox row. After commit: Valkey floor-decrement (best-effort).",
+        "parameters": [{ "$ref": "#/components/parameters/NotifID" }],
+        "responses": {
+          "204": { "description": "Marked read (or was already read — idempotent)" },
+          "400": { "$ref": "#/components/responses/Problem" },
+          "404": { "$ref": "#/components/responses/Problem" }
+        }
+      }
+    },
+    "/api/v1/notifications/read-all": {
+      "post": {
+        "tags": ["inbox"],
+        "summary": "U-5 — Mark all notifications read",
+        "description": "Exempt from DENY_TENANT_READ_ONLY. Bulk UPDATE + NotificationRead outbox row with all_before. After commit: Valkey SET 0 (best-effort). Idempotent: 204 when nothing was unread.",
+        "responses": {
+          "204": { "description": "All marked read" },
+          "401": { "$ref": "#/components/responses/Problem" }
+        }
+      }
+    },
+    "/api/v1/notifications/{id}/archive": {
+      "post": {
+        "tags": ["inbox"],
+        "summary": "U-6 — Archive one notification",
+        "description": "Exempt from DENY_TENANT_READ_ONLY. Sets archived_at; does not mark read and does not publish NotificationRead. Zero rows updated = already archived or not found — both are 204.",
+        "parameters": [{ "$ref": "#/components/parameters/NotifID" }],
+        "responses": {
+          "204": { "description": "Archived (or already archived — idempotent)" },
+          "400": { "$ref": "#/components/responses/Problem" }
+        }
+      }
+    },
+    "/api/v1/push-devices": {
+      "post": {
+        "tags": ["push"],
+        "summary": "U-7 — Register FCM push device",
+        "description": "Exempt from DENY_TENANT_READ_ONLY. Upserts on uq_push_token_active: same-user re-register updates metadata; different-user transfers ownership (shared/transferred device — PD-1); deactivated token re-activated.",
+        "requestBody": { "required": true, "content": { "application/json": { "schema": { "$ref": "#/components/schemas/RegisterPushDeviceRequest" } } } },
+        "responses": {
+          "200": { "description": "Updated existing device", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/RegisterPushDeviceResponse" } } } },
+          "201": { "description": "New device registered", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/RegisterPushDeviceResponse" } } } },
+          "400": { "$ref": "#/components/responses/Problem" }
+        }
+      }
+    },
+    "/api/v1/push-devices/{deviceId}": {
+      "delete": {
+        "tags": ["push"],
+        "summary": "U-8 — Deactivate push device",
+        "description": "Exempt from DENY_TENANT_READ_ONLY. Sets deactivated_at — never hard-deletes (PD-2). Idempotent: 204 when already deactivated or not found under RLS.",
+        "parameters": [{ "name": "deviceId", "in": "path", "required": true, "schema": { "type": "string", "format": "uuid" } }],
+        "responses": {
+          "204": { "description": "Deactivated (or already deactivated — idempotent)" },
+          "400": { "$ref": "#/components/responses/Problem" }
+        }
+      }
+    },
+    "/api/v1/me/channels": {
+      "get": {
+        "tags": ["channels"],
+        "summary": "U-9 — Per-user channel connection status",
+        "description": "Returns email (suppression check via DEFINER function), push devices, Slack and Teams link status. Calls User Profile for the caller's email address. 503 when User Profile is unreachable.",
+        "responses": {
+          "200": { "description": "OK", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ChannelsResponse" } } } },
+          "401": { "$ref": "#/components/responses/Problem" },
+          "503": { "$ref": "#/components/responses/Problem" }
+        }
+      }
+    },
+    "/api/v1/me/chat-links/{provider}/relink": {
+      "post": {
+        "tags": ["channels"],
+        "summary": "U-10 — Re-run chat-link matching",
+        "description": "Upserts chat_user_links to status=matched. The dispatcher's user-matching job performs the actual email-to-external-account lookup asynchronously.",
+        "parameters": [{ "$ref": "#/components/parameters/Provider" }],
+        "responses": {
+          "202": { "description": "Accepted — matching queued" },
+          "400": { "$ref": "#/components/responses/Problem" },
+          "409": { "$ref": "#/components/responses/Problem" }
+        }
+      }
+    },
+    "/api/v1/me/chat-links/{provider}/confirm": {
+      "post": {
+        "tags": ["channels"],
+        "summary": "U-11 — Confirm matched chat link",
+        "description": "Transitions matched → confirmed. Only a matched link may be confirmed (CL-1); any other status returns 409 link_not_matched. A confirmed link unlocks C1 content (tender titles on unrestricted tenders).",
+        "parameters": [{ "$ref": "#/components/parameters/Provider" }],
+        "responses": {
+          "200": { "description": "Confirmed" },
+          "400": { "$ref": "#/components/responses/Problem" },
+          "409": { "$ref": "#/components/responses/Problem" }
+        }
+      }
+    },
+    "/api/v1/me/chat-links/{provider}": {
+      "delete": {
+        "tags": ["channels"],
+        "summary": "U-12 — Unlink chat account",
+        "description": "Sets status=unlinked. Idempotent.",
+        "parameters": [{ "$ref": "#/components/parameters/Provider" }],
+        "responses": {
+          "204": { "description": "Unlinked (or already unlinked — idempotent)" },
+          "400": { "$ref": "#/components/responses/Problem" }
+        }
+      }
+    },
+    "/api/v1/notification-types": {
+      "get": {
+        "tags": ["catalog"],
+        "summary": "A-1 — Notification type catalog",
+        "description": "In-process; no DB call. Served from notification-common/pkg/catalog in-memory. Locale from Accept-Language or tenant default. 67 types (65 user-facing).",
+        "parameters": [
+          { "name": "Accept-Language", "in": "header", "schema": { "type": "string" } }
+        ],
+        "responses": {
+          "200": { "description": "OK", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/CatalogResponse" } } } }
+        }
+      }
+    },
+    "/api/v1/tenant/notification-settings": {
+      "get": {
+        "tags": ["settings"],
+        "summary": "T-1 — Get tenant notification settings",
+        "description": "Returns current settings or defaults when no row exists. Requires tenant_admin or tenant_owner.",
+        "responses": {
+          "200": { "description": "OK", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/NotificationSettings" } } } },
+          "403": { "$ref": "#/components/responses/Problem" }
+        }
+      },
+      "put": {
+        "tags": ["settings"],
+        "summary": "T-2 — Update tenant notification settings",
+        "description": "Optimistic concurrency on record_version. After commit: best-effort AL-5 audit write. 409 version_conflict when record_version is stale (TS-1).",
+        "requestBody": { "required": true, "content": { "application/json": { "schema": { "$ref": "#/components/schemas/UpdateSettingsRequest" } } } },
+        "responses": {
+          "200": { "description": "Updated", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/NotificationSettings" } } } },
+          "400": { "$ref": "#/components/responses/Problem" },
+          "403": { "$ref": "#/components/responses/Problem" },
+          "409": { "$ref": "#/components/responses/Problem" }
+        }
+      }
+    },
+    "/api/v1/tenant/integrations": {
+      "get": {
+        "tags": ["integrations"],
+        "summary": "T-3 — List Slack and Teams integration state",
+        "description": "Returns current integration status for both providers. Requires tenant_admin or tenant_owner.",
+        "responses": {
+          "200": { "description": "OK", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/IntegrationsResponse" } } } },
+          "403": { "$ref": "#/components/responses/Problem" }
+        }
+      }
+    },
+    "/api/v1/tenant/integrations/slack/install": {
+      "post": {
+        "tags": ["integrations"],
+        "summary": "T-4 — Initiate Slack OAuth install",
+        "description": "Mints a single-use HMAC state token (TTL 600 s), stores it in Valkey, redirects to Slack OAuth v2. 409 already_installed when an active integration exists.",
+        "responses": {
+          "302": { "description": "Redirect to Slack OAuth v2 authorize URL" },
+          "403": { "$ref": "#/components/responses/Problem" },
+          "409": { "$ref": "#/components/responses/Problem" }
+        }
+      }
+    },
+    "/integrations/slack/callback": {
+      "get": {
+        "tags": ["integrations"],
+        "summary": "T-5 — Slack OAuth callback",
+        "description": "No JWT — state HMAC proves origin. Validates state (single-use DEL), exchanges code, writes bot token to OpenBao KV, inserts chat_integrations. Redirects to integrations page. 502 on Slack API or OpenBao failure.",
+        "security": [],
+        "parameters": [
+          { "name": "code", "in": "query", "schema": { "type": "string" } },
+          { "name": "state", "in": "query", "schema": { "type": "string" } },
+          { "name": "error", "in": "query", "schema": { "type": "string" }, "description": "Present when admin denied consent" }
+        ],
+        "responses": {
+          "302": { "description": "Redirect to integrations page (?slack=installed or ?slack=consent_denied)" },
+          "400": { "$ref": "#/components/responses/Problem" },
+          "409": { "$ref": "#/components/responses/Problem" },
+          "502": { "$ref": "#/components/responses/Problem" }
+        }
+      }
+    },
+    "/api/v1/tenant/integrations/slack/default-channel": {
+      "put": {
+        "tags": ["integrations"],
+        "summary": "T-6 — Set Slack default channel",
+        "requestBody": { "required": true, "content": { "application/json": { "schema": { "$ref": "#/components/schemas/SetDefaultChannelRequest" } } } },
+        "responses": {
+          "200": { "description": "Updated" },
+          "403": { "$ref": "#/components/responses/Problem" }
+        }
+      }
+    },
+    "/api/v1/tenant/integrations/slack": {
+      "delete": {
+        "tags": ["integrations"],
+        "summary": "T-7 — Uninstall Slack integration",
+        "description": "Revokes token at Slack, deletes OpenBao secret, cancels pending Slack deliveries (store.CancelPendingForIntegration), marks integration revoked.",
+        "responses": {
+          "204": { "description": "Uninstalled" },
+          "403": { "$ref": "#/components/responses/Problem" }
+        }
+      }
+    },
+    "/api/v1/tenant/integrations/teams/install": {
+      "post": {
+        "tags": ["integrations"],
+        "summary": "T-8 — Initiate Teams admin-consent flow",
+        "description": "Mints a single-use HMAC state token (TTL 600 s), redirects to Entra admin-consent URL. 409 already_installed.",
+        "responses": {
+          "302": { "description": "Redirect to Microsoft Entra admin-consent URL" },
+          "403": { "$ref": "#/components/responses/Problem" },
+          "409": { "$ref": "#/components/responses/Problem" }
+        }
+      }
+    },
+    "/integrations/teams/callback": {
+      "get": {
+        "tags": ["integrations"],
+        "summary": "T-9 — Teams admin-consent callback",
+        "description": "No JWT — state HMAC proves origin. admin_consent=False redirects to ?teams=consent_denied (state consumed to prevent replay). admin_consent=True stores Entra tenant ID and inserts chat_integrations.",
+        "security": [],
+        "parameters": [
+          { "name": "state", "in": "query", "schema": { "type": "string" } },
+          { "name": "tenant", "in": "query", "schema": { "type": "string" }, "description": "Entra tenant ID" },
+          { "name": "admin_consent", "in": "query", "schema": { "type": "string", "enum": ["True","False"] } }
+        ],
+        "responses": {
+          "302": { "description": "Redirect to integrations page (?teams=installed or ?teams=consent_denied)" },
+          "400": { "$ref": "#/components/responses/Problem" },
+          "409": { "$ref": "#/components/responses/Problem" }
+        }
+      }
+    },
+    "/api/v1/tenant/integrations/teams/default-channel": {
+      "put": {
+        "tags": ["integrations"],
+        "summary": "T-10 — Set Teams default channel",
+        "requestBody": { "required": true, "content": { "application/json": { "schema": { "$ref": "#/components/schemas/SetDefaultChannelRequest" } } } },
+        "responses": {
+          "200": { "description": "Updated" },
+          "403": { "$ref": "#/components/responses/Problem" }
+        }
+      }
+    },
+    "/api/v1/tenant/integrations/teams": {
+      "delete": {
+        "tags": ["integrations"],
+        "summary": "T-11 — Uninstall Teams integration",
+        "description": "Cancels pending Teams deliveries, marks integration revoked. No OpenBao secret to delete (Teams uses no per-tenant bot token).",
+        "responses": {
+          "204": { "description": "Uninstalled" },
+          "403": { "$ref": "#/components/responses/Problem" }
+        }
+      }
+    },
+    "/api/v1/tenant/users/{userId}/delivery-status": {
+      "get": {
+        "tags": ["settings"],
+        "summary": "T-12 — Admin delivery status for one user",
+        "description": "Email suppression status and channel link state for one user (admin-only view; no message content).",
+        "parameters": [{ "name": "userId", "in": "path", "required": true, "schema": { "type": "string", "format": "uuid" } }],
+        "responses": {
+          "200": { "description": "OK", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/DeliveryStatusResponse" } } } },
+          "403": { "$ref": "#/components/responses/Problem" }
+        }
+      }
+    },
+    "/hooks/slack/events": {
+      "post": {
+        "tags": ["callbacks"],
+        "summary": "CB-1 — Slack Events API callback",
+        "description": "No JWT. HMAC-SHA256 + 5-minute timestamp window. url_verification: returns {challenge}. app_uninstalled / tokens_revoked: revokes integration, cancels deliveries, calls I-1 for tenant.integration_broken. All other event types: 200 {}.",
+        "security": [],
+        "requestBody": { "required": true, "content": { "application/json": { "schema": { "type": "object" } } } },
+        "responses": {
+          "200": { "description": "Acknowledged (every event type)" },
+          "400": { "$ref": "#/components/responses/Problem" },
+          "403": { "$ref": "#/components/responses/Problem" }
+        }
+      }
+    },
+    "/hooks/teams/messages": {
+      "post": {
+        "tags": ["callbacks"],
+        "summary": "CB-2 — Teams Bot Framework callback",
+        "description": "No JWT at gateway. Bot Framework JWT verified inside. conversationUpdate: stores ConversationReference in chat_user_links.",
+        "security": [],
+        "requestBody": { "required": true, "content": { "application/json": { "schema": { "type": "object" } } } },
+        "responses": {
+          "200": { "description": "Acknowledged" },
+          "403": { "$ref": "#/components/responses/Problem" }
+        }
+      }
+    },
+    "/api/v1/operator/tenants/{tenantId}/notifications/preview": {
+      "get": {
+        "tags": ["operator"],
+        "summary": "O-1 — Render notification template preview",
+        "description": "Renders template with fixture view model; no DB or provider call. Requires platform_operator.",
+        "parameters": [
+          { "name": "tenantId", "in": "path", "required": true, "schema": { "type": "string", "format": "uuid" } },
+          { "name": "type", "in": "query", "required": true, "schema": { "type": "string" } },
+          { "name": "channel", "in": "query", "required": true, "schema": { "type": "string" } },
+          { "name": "locale", "in": "query", "schema": { "type": "string", "default": "en" } }
+        ],
+        "responses": {
+          "200": { "description": "OK", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/PreviewResponse" } } } },
+          "403": { "$ref": "#/components/responses/Problem" }
+        }
+      }
+    },
+    "/api/v1/operator/tenants/{tenantId}/deliveries/{deliveryId}/resend": {
+      "post": {
+        "tags": ["operator"],
+        "summary": "O-2 — Resend a failed or cancelled delivery",
+        "description": "Requires platform_operator. Only valid when status IN ('failed', 'cancelled') (DL-2). Resets status=pending and writes a dispatch outbox row.",
+        "parameters": [
+          { "name": "tenantId", "in": "path", "required": true, "schema": { "type": "string", "format": "uuid" } },
+          { "name": "deliveryId", "in": "path", "required": true, "schema": { "type": "string", "format": "uuid" } }
+        ],
+        "responses": {
+          "200": { "description": "Resend queued" },
+          "403": { "$ref": "#/components/responses/Problem" },
+          "404": { "$ref": "#/components/responses/Problem" },
+          "409": { "$ref": "#/components/responses/Problem" }
+        }
+      }
+    },
+    "/api/v1/operator/email-suppressions": {
+      "get": {
+        "tags": ["operator"],
+        "summary": "O-3 GET — Check email suppression status",
+        "description": "Requires platform_operator. Single-hash lookup via email_suppression_find() DEFINER function (ES-1, ES-2). Never enumerates.",
+        "parameters": [
+          { "name": "address", "in": "query", "required": true, "schema": { "type": "string", "format": "email" } }
+        ],
+        "responses": {
+          "200": { "description": "OK", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/SuppressionResponse" } } } },
+          "403": { "$ref": "#/components/responses/Problem" }
+        }
+      },
+      "delete": {
+        "tags": ["operator"],
+        "summary": "O-3 DELETE — Remove email suppression",
+        "description": "Requires platform_operator. Find-before-Remove pattern for audit payload. After removal: best-effort AL-5 audit write (email.suppression_removed). Increments notification_api_suppression_removes_total.",
+        "parameters": [
+          { "name": "address", "in": "query", "required": true, "schema": { "type": "string", "format": "email" } }
+        ],
+        "responses": {
+          "204": { "description": "Removed (or not suppressed — no-op)" },
+          "403": { "$ref": "#/components/responses/Problem" }
+        }
+      }
+    },
+    "/internal/v1/notifications/system": {
+      "post": {
+        "tags": ["internal"],
+        "summary": "I-1 — System send (mesh-only)",
+        "description": "Istio AuthorizationPolicy admits only notification-jobs SA. No JWT. For each recipient: idempotent INSERT INTO notifications + NotificationCreated outbox row in one RunInTx; best-effort Valkey INCR. At MVP: type_code = tenant.integration_broken only.",
+        "security": [],
+        "requestBody": { "required": true, "content": { "application/json": { "schema": { "$ref": "#/components/schemas/SystemSendRequest" } } } },
+        "responses": {
+          "202": { "description": "Accepted", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/SystemSendResponse" } } } },
+          "400": { "$ref": "#/components/responses/Problem" }
+        }
+      }
+    },
+    "/asyncapi.yaml": {
+      "get": {
+        "tags": ["meta"],
+        "summary": "AsyncAPI event contract",
+        "description": "AsyncAPI 3.0 document describing the events notification-api produces via the outbox (NotificationRead, NotificationCreated).",
+        "security": [],
+        "responses": {
+          "200": { "description": "OK", "content": { "application/yaml": { "schema": { "type": "string" } } } }
+        }
+      }
+    }
+  },
+  "components": {
+    "parameters": {
+      "NotifID": {
+        "name": "id", "in": "path", "required": true,
+        "schema": { "type": "string", "format": "uuid" },
+        "description": "Notification UUID"
+      },
+      "Provider": {
+        "name": "provider", "in": "path", "required": true,
+        "schema": { "type": "string", "enum": ["slack","teams"] }
+      }
+    },
+    "responses": {
+      "Problem": {
+        "description": "RFC 9457 problem (application/problem+json)",
+        "content": { "application/problem+json": { "schema": { "$ref": "#/components/schemas/ProblemDetails" } } }
+      }
+    },
+    "securitySchemes": {
+      "UserID": {
+        "type": "apiKey", "in": "header", "name": "x-user-id",
+        "description": "Authenticated user UUID injected by the gateway (API-1)"
+      },
+      "TenantID": {
+        "type": "apiKey", "in": "header", "name": "x-tenant-id",
+        "description": "Tenant UUID; sets RLS context (RLS-1)"
+      },
+      "TenantRoles": {
+        "type": "apiKey", "in": "header", "name": "x-tenant-roles",
+        "description": "Comma-separated tenant roles (tenant_admin, tenant_owner, platform_operator)"
+      }
+    },
+    "schemas": {
+      "ProblemDetails": {
+        "type": "object",
+        "required": ["type","title","status","code"],
+        "properties": {
+          "type": { "type": "string", "format": "uri" },
+          "title": { "type": "string" },
+          "status": { "type": "integer" },
+          "detail": { "type": "string" },
+          "instance": { "type": "string" },
+          "code": { "type": "string", "description": "Stable machine-readable code (LLD §17)" },
+          "traceId": { "type": "string" },
+          "tenantId": { "type": "string", "format": "uuid" }
+        }
+      },
+      "NotificationItem": {
+        "type": "object",
+        "required": ["id","type_code","category","urgency","mandatory","title","body","deep_link","collapse_count","created_at"],
+        "properties": {
+          "id": { "type": "string", "format": "uuid" },
+          "type_code": { "type": "string" },
+          "category": { "type": "string", "enum": ["security","billing","usage","work","access","account","tenant"] },
+          "urgency": { "type": "string", "enum": ["normal","high","critical"] },
+          "mandatory": { "type": "boolean" },
+          "title": { "type": "string" },
+          "body": { "type": "string" },
+          "deep_link": { "type": "string" },
+          "collapse_count": { "type": "integer", "minimum": 1 },
+          "created_at": { "type": "string", "format": "date-time" },
+          "read_at": { "type": "string", "format": "date-time", "nullable": true },
+          "archived_at": { "type": "string", "format": "date-time", "nullable": true }
+        }
+      },
+      "InboxListResponse": {
+        "type": "object",
+        "required": ["items"],
+        "properties": {
+          "items": { "type": "array", "items": { "$ref": "#/components/schemas/NotificationItem" } },
+          "next_cursor": { "type": "string", "nullable": true, "description": "Absent when no more pages" }
+        }
+      },
+      "UnreadCountResponse": {
+        "type": "object",
+        "required": ["count"],
+        "properties": {
+          "count": { "type": "integer", "minimum": 0 }
+        }
+      },
+      "RegisterPushDeviceRequest": {
+        "type": "object",
+        "required": ["platform","fcm_token"],
+        "properties": {
+          "platform": { "type": "string", "enum": ["android","ios","web"] },
+          "fcm_token": { "type": "string", "maxLength": 4096 },
+          "device_label": { "type": "string", "nullable": true },
+          "app_version": { "type": "string", "nullable": true }
+        }
+      },
+      "RegisterPushDeviceResponse": {
+        "type": "object",
+        "required": ["id"],
+        "properties": {
+          "id": { "type": "string", "format": "uuid" }
+        }
+      },
+      "PushDevice": {
+        "type": "object",
+        "properties": {
+          "id": { "type": "string", "format": "uuid" },
+          "platform": { "type": "string", "enum": ["android","ios","web"] },
+          "label": { "type": "string", "nullable": true }
+        }
+      },
+      "ChannelsResponse": {
+        "type": "object",
+        "properties": {
+          "email": {
+            "type": "object",
+            "properties": {
+              "status": { "type": "string", "enum": ["verified","suppressed","none"] }
+            }
+          },
+          "push": {
+            "type": "object",
+            "properties": {
+              "devices": { "type": "array", "items": { "$ref": "#/components/schemas/PushDevice" } }
+            }
+          },
+          "slack": {
+            "type": "object",
+            "properties": {
+              "status": { "type": "string", "enum": ["confirmed","matched","unlinked","unavailable","not_installed"] }
+            }
+          },
+          "teams": {
+            "type": "object",
+            "properties": {
+              "status": { "type": "string", "enum": ["confirmed","matched","unlinked","unavailable","not_installed"] }
+            }
+          }
+        }
+      },
+      "CatalogEntry": {
+        "type": "object",
+        "properties": {
+          "code": { "type": "string" },
+          "category": { "type": "string" },
+          "urgency": { "type": "string", "enum": ["normal","high","critical"] },
+          "mandatory": { "type": "boolean" },
+          "default_channels": { "type": "array", "items": { "type": "string" } },
+          "label": { "type": "string" },
+          "description": { "type": "string" }
+        }
+      },
+      "CatalogResponse": {
+        "type": "object",
+        "required": ["items"],
+        "properties": {
+          "items": { "type": "array", "items": { "$ref": "#/components/schemas/CatalogEntry" } }
+        }
+      },
+      "NotificationSettings": {
+        "type": "object",
+        "required": ["allowed_channels","record_version","updated_at"],
+        "properties": {
+          "allowed_channels": { "type": "array", "items": { "type": "string" }, "description": "Must include in_app (TS-1)" },
+          "external_content_level": { "type": "string", "enum": ["standard","minimal"], "nullable": true, "description": "null = follow residency_mode dynamically" },
+          "record_version": { "type": "integer" },
+          "updated_at": { "type": "string", "format": "date-time" }
+        }
+      },
+      "UpdateSettingsRequest": {
+        "type": "object",
+        "required": ["allowed_channels","record_version"],
+        "properties": {
+          "allowed_channels": { "type": "array", "items": { "type": "string" }, "minItems": 1 },
+          "external_content_level": { "type": "string", "enum": ["standard","minimal"], "nullable": true },
+          "record_version": { "type": "integer", "description": "Optimistic concurrency; 409 on mismatch (TS-1)" }
+        }
+      },
+      "IntegrationStatus": {
+        "type": "object",
+        "properties": {
+          "provider": { "type": "string", "enum": ["slack","teams"] },
+          "state": { "type": "string", "enum": ["active","revoked","error"] },
+          "external_tenant_id": { "type": "string", "nullable": true },
+          "default_channel_ref": { "type": "string", "nullable": true },
+          "installed_at": { "type": "string", "format": "date-time", "nullable": true }
+        }
+      },
+      "IntegrationsResponse": {
+        "type": "object",
+        "properties": {
+          "slack": { "$ref": "#/components/schemas/IntegrationStatus" },
+          "teams": { "$ref": "#/components/schemas/IntegrationStatus" }
+        }
+      },
+      "SetDefaultChannelRequest": {
+        "type": "object",
+        "required": ["channel_ref"],
+        "properties": {
+          "channel_ref": { "type": "string" }
+        }
+      },
+      "DeliveryStatusResponse": {
+        "type": "object",
+        "properties": {
+          "email": {
+            "type": "object",
+            "properties": {
+              "suppressed": { "type": "boolean" },
+              "suppression_reason": { "type": "string", "nullable": true }
+            }
+          },
+          "slack": {
+            "type": "object",
+            "properties": {
+              "link_status": { "type": "string", "enum": ["confirmed","matched","unlinked","unavailable","not_installed"] }
+            }
+          },
+          "teams": {
+            "type": "object",
+            "properties": {
+              "link_status": { "type": "string", "enum": ["confirmed","matched","unlinked","unavailable","not_installed"] }
+            }
+          }
+        }
+      },
+      "PreviewResponse": {
+        "type": "object",
+        "properties": {
+          "type_code": { "type": "string" },
+          "channel": { "type": "string" },
+          "locale": { "type": "string" }
+        }
+      },
+      "SuppressionResponse": {
+        "type": "object",
+        "properties": {
+          "suppressed": { "type": "boolean" },
+          "reason": { "type": "string", "enum": ["hard_bounce","complaint","operator"], "nullable": true },
+          "created_at": { "type": "string", "format": "date-time", "nullable": true }
+        }
+      },
+      "SystemSendRecipient": {
+        "type": "object",
+        "required": ["user_id"],
+        "properties": {
+          "user_id": { "type": "string", "format": "uuid" }
+        }
+      },
+      "SystemSendRequest": {
+        "type": "object",
+        "required": ["type_code","tenant_id","recipients"],
+        "properties": {
+          "type_code": { "type": "string", "description": "Must have system_send:true in catalog; at MVP: tenant.integration_broken only" },
+          "tenant_id": { "type": "string", "format": "uuid" },
+          "recipients": { "type": "array", "items": { "$ref": "#/components/schemas/SystemSendRecipient" }, "minItems": 1 },
+          "data": { "type": "object", "description": "Type-specific fields for in-app view model (e.g. {provider: 'slack'})" }
+        }
+      },
+      "SystemSendResponse": {
+        "type": "object",
+        "required": ["accepted"],
+        "properties": {
+          "accepted": { "type": "integer", "minimum": 0, "description": "Recipients for which a row was written or already existed" }
+        }
+      }
+    }
+  },
+  "tags": [
+    { "name": "inbox", "description": "In-app inbox (U-1, U-3–U-6)" },
+    { "name": "push", "description": "Push device registration (U-7, U-8)" },
+    { "name": "channels", "description": "Channel status and chat-link management (U-9–U-12)" },
+    { "name": "catalog", "description": "Notification type catalog (A-1)" },
+    { "name": "settings", "description": "Tenant notification settings and delivery status (T-1, T-2, T-12)" },
+    { "name": "integrations", "description": "Slack and Teams install, callbacks, and management (T-3–T-11, CB-1, CB-2)" },
+    { "name": "callbacks", "description": "Provider callbacks — no JWT, signature-verified inside (CB-1, CB-2)" },
+    { "name": "operator", "description": "Operator management routes — platform_operator required (O-1–O-3)" },
+    { "name": "internal", "description": "Mesh-only system-send — notification-jobs SA only via Istio (I-1)" },
+    { "name": "meta", "description": "Service metadata (AsyncAPI contract)" }
+  ]
+}

@@ -1,0 +1,58 @@
+# SLO rules for notification-api (§11.1).
+#
+# SLO: 99.9% availability (error ratio < 0.001 over a 30-day rolling window).
+# Error budget: 0.1% × 30 days = 43.8 minutes per month.
+# Burn-rate alerts: multi-window, multi-burn-rate (Google SRE Workbook ch.5).
+groups:
+  - name: notification_api.slo_availability
+    interval: 30s
+    rules:
+      # 1-hour and 6-hour error ratios (input to burn-rate alerts).
+      - record: job:notification_api_error_ratio1h
+        expr: |
+          sum(rate(platform_http_requests_total{service="notification-api",status=~"5.."}[1h]))
+          / sum(rate(platform_http_requests_total{service="notification-api"}[1h]))
+
+      - record: job:notification_api_error_ratio6h
+        expr: |
+          sum(rate(platform_http_requests_total{service="notification-api",status=~"5.."}[6h]))
+          / sum(rate(platform_http_requests_total{service="notification-api"}[6h]))
+
+      - record: job:notification_api_error_ratio24h
+        expr: |
+          sum(rate(platform_http_requests_total{service="notification-api",status=~"5.."}[24h]))
+          / sum(rate(platform_http_requests_total{service="notification-api"}[24h]))
+
+      # Fast burn: 1h rate × 14.4 (exhausts budget in ~2h). Page.
+      - alert: NotificationAPIAvailabilityBurnRateFast
+        expr: |
+          job:notification_api_error_ratio1h > (14.4 * 0.001)
+        for: 5m
+        labels:
+          severity: page
+          slo: availability
+          team: notification
+          service: notification-api
+        annotations:
+          summary: "notification-api fast burn: will exhaust 30-day error budget in ~2 h"
+          description: >-
+            1-hour error ratio {{ "{{ $value | humanizePercentage }}" }}
+            exceeds 14.4× the SLO budget (SLO 99.9%).
+          runbook_url: https://github.com/BCBP-SOLUTIONS-FZC-LLC/notification-api/blob/main/docs/runbooks/slo-burn.md
+
+      # Slow burn: 6h rate × 6 (exhausts budget in ~5 days). Warning.
+      - alert: NotificationAPIAvailabilityBurnRateSlow
+        expr: |
+          job:notification_api_error_ratio6h > (6 * 0.001)
+        for: 30m
+        labels:
+          severity: warning
+          slo: availability
+          team: notification
+          service: notification-api
+        annotations:
+          summary: "notification-api slow burn: will exhaust 30-day error budget in ~5 days"
+          description: >-
+            6-hour error ratio {{ "{{ $value | humanizePercentage }}" }}
+            exceeds 6× the SLO budget (SLO 99.9%).
+          runbook_url: https://github.com/BCBP-SOLUTIONS-FZC-LLC/notification-api/blob/main/docs/runbooks/slo-burn.md

@@ -1,0 +1,47 @@
+version: 2
+
+# Dependabot needs read access to the private BCBP-SOLUTIONS-FZC-LLC Go
+# modules (notification-common, platform-gincommon, -pgcommon, -events) to
+# resolve the module graph for any gomod update. Requires a Dependabot secret
+# GO_PRIVATE_TOKEN (Settings → Secrets and variables → Dependabot — a
+# separate store from Actions secrets).
+registries:
+  github-bcbp:
+    type: git
+    url: https://github.com
+    username: x-access-token
+    password: ${{ secrets.GO_PRIVATE_TOKEN }}
+
+updates:
+  - package-ecosystem: gomod
+    directory: /
+    registries: [github-bcbp]
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 5
+    labels: [dependencies, go]
+    # notification-common: a minor/major bump may bring new database migrations
+    # (the migrate hook applies them at deploy time). Coordinate with the
+    # notification-common team before merging — confirm the schema version gate
+    # (§4.5) matches and the migrate hook is ready. Patch bumps are safe.
+    ignore:
+      - dependency-name: github.com/BCBP-SOLUTIONS-FZC-LLC/notification-common
+        update-types: [version-update:semver-major, version-update:semver-minor]
+
+  - package-ecosystem: docker
+    directory: /
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 3
+    labels: [dependencies, docker]
+
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 5
+    labels: [dependencies, github-actions]
+
+# DISABLED: named dependabot.yml.disabled so GitHub does not read it. To
+# enable, once GO_PRIVATE_TOKEN is set for Dependabot:
+#   git mv .github/dependabot.yml.disabled .github/dependabot.yml

@@ -1,0 +1,323 @@
+services:
+
+  # ═══════════════════════════════════════════════════════════════════════════
+  # notification-api  (the service under test)
+  # ═══════════════════════════════════════════════════════════════════════════
+  app:
+    build:
+      context: .
+      secrets:
+        - go_private_token
+    ports:
+      - "8080:8080"   # API
+      - "9090:9090"   # Prometheus metrics
+    environment:
+      # platform-gincommon vocabulary: local | dev | test | staging | prod
+      ENVIRONMENT: local
+      PORT: "8080"
+      METRICS_PORT: "9090"
+      DOCS_ENABLED: "true"
+
+      # ── Notification PostgreSQL (direct, no PgBouncer for local dev) ────────
+      DB_URL: postgres://notification_api:devpassword@postgres:5432/notification?sslmode=disable
+
+      # ── Valkey / Redis — unread-count cache ─────────────────────────────────
+      VALKEY_ADDR: redis:6379
+
+      # ── Slack OAuth & webhook signing ───────────────────────────────────────
+      # Option A — Mock  (COMPOSE_PROFILES=mock in .env):
+      #   Set SLACK_TOKEN_URL / SLACK_REVOKE_URL to wiremock below.
+      # Option B — Real  (COMPOSE_PROFILES=ngrok in .env):
+      #   Fill real values from https://api.slack.com/apps
+      SLACK_CLIENT_ID: "mock-client-id"
+      SLACK_CLIENT_SECRET: "mock-client-secret"
+      SLACK_SIGNING_SECRET: "mock-signing-secret-32-chars-min!!"
+      SLACK_STATE_SECRET: "mock-state-secret-32-chars-min!!!!"
+      SLACK_TOKEN_URL: ""    # → http://wiremock:8080/api/oauth.v2.access  (mock)
+      SLACK_REVOKE_URL: ""   # → http://wiremock:8080/api/auth.revoke      (mock)
+
+      # ── Microsoft Teams bot ─────────────────────────────────────────────────
+      TEAMS_BOT_APP_ID: "mock-bot-app-id"
+      TEAMS_OPENID_CONFIG_URL: ""  # → http://wiremock:8080/teams/openid-config (mock)
+
+      # ── OpenBao — Slack bot-token store ─────────────────────────────────────
+      OPENBAO_ADDR: http://openbao:8200
+      OPENBAO_TOKEN: dev-root-token
+
+      # ── HMAC key for address obfuscation ────────────────────────────────────
+      ADDR_HMAC_KEY: dev-hmac-key-change-in-production
+
+      # ── Schema version gate ─────────────────────────────────────────────────
+      NOTIFICATION_SCHEMA_MIN_VERSION: "0.0.0"
+
+      # ── Downstream services ─────────────────────────────────────────────────
+      AUDIT_LOG_BASE_URL: http://iam-audit-log:8088   # audit-log listens on 8088
+      USER_PROFILE_BASE_URL: http://iam-user-profile:8080
+
+      # ── AWS / Floci ─────────────────────────────────────────────────────────
+      AWS_REGION: ap-south-1
+      AWS_ACCESS_KEY_ID: test
+      AWS_SECRET_ACCESS_KEY: test
+      AWS_ENDPOINT_URL: http://floci:4566
+
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      openbao:
+        condition: service_healthy
+      floci:
+        condition: service_healthy
+      iam-audit-log:
+        condition: service_started   # distroless image — no healthcheck tools inside
+      iam-user-profile:
+        condition: service_started   # distroless image — no healthcheck tools inside
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://localhost:8080/healthz || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 30s
+
+  # ═══════════════════════════════════════════════════════════════════════════
+  # PostgreSQL — single instance for notification-api + dependency services.
+  # init-db.sql   : notification_api (NOBYPASSRLS) + notification_migrator roles.
+  # init-dep-dbs.sh: creates audit_log and iam_user_profile databases.
+  # ═══════════════════════════════════════════════════════════════════════════
+  postgres:
+    image: postgres:19-alpine
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: devpassword
+      POSTGRES_DB: notification
+    ports:
+      # 5535 avoids collisions: commercial-entailment uses 5434/5435,
+      # iam-org-membership uses 5533/5534.
+      - "5535:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql
+      - ./scripts/init-db.sql:/docker-entrypoint-initdb.d/10-init-db.sql:ro
+      - ./scripts/init-dep-dbs.sh:/docker-entrypoint-initdb.d/20-init-dep-dbs.sh:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d notification"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+
+  # ═══════════════════════════════════════════════════════════════════════════
+  # Valkey / Redis — unread-count cache
+  # ═══════════════════════════════════════════════════════════════════════════
+  redis:
+    image: valkey/valkey:9-alpine
+    ports:
+      # 6381 avoids collisions: iam-org-membership uses 6380,
+      # commercial-entailment uses 6382.
+      - "6381:6379"
+    healthcheck:
+      test: ["CMD", "valkey-cli", "ping"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  # ═══════════════════════════════════════════════════════════════════════════
+  # OpenBao — Slack bot-token KV store (dev mode: in-memory, auto-unsealed)
+  # ═══════════════════════════════════════════════════════════════════════════
+  openbao:
+    image: openbao/openbao:latest
+    ports:
+      - "8200:8200"
+    environment:
+      BAO_DEV_ROOT_TOKEN_ID: dev-root-token
+      BAO_DEV_LISTEN_ADDRESS: 0.0.0.0:8200
+    command: server -dev
+    cap_add:
+      - IPC_LOCK
+    healthcheck:
+      # bao CLI is available in the openbao image; use http explicitly (dev mode has no TLS)
+      test: ["CMD", "bao", "status", "-address=http://127.0.0.1:8200"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+      start_period: 5s
+
+  # ═══════════════════════════════════════════════════════════════════════════
+  # Floci — open-source AWS emulator (SNS + SQS + S3, Glue in free tier).
+  # init-floci.sh provisions notification.events SNS topic + audit-log SQS queues.
+  # ═══════════════════════════════════════════════════════════════════════════
+  floci:
+    image: floci/floci:2.6.0-compat
+    ports:
+      # 4568 avoids collisions: iam-org-membership uses 4567,
+      # commercial-entailment uses 4569.
+      - "4568:4566"
+    environment:
+      FLOCI_DEFAULT_REGION: ap-south-1
+      FLOCI_DEFAULT_ACCOUNT_ID: "000000000000"
+      FLOCI_HOSTNAME: floci
+      FLOCI_INIT_HOOKS_TIMEOUT_SECONDS: "90"
+    volumes:
+      - floci_data:/app/data
+      - ./scripts/init-floci.sh:/etc/floci/init/ready.d/init-floci.sh:ro
+    healthcheck:
+      # notification.events is the last resource init-floci.sh creates.
+      test: ["CMD", "aws", "--region", "ap-south-1",
+             "sns", "get-topic-attributes",
+             "--topic-arn", "arn:aws:sns:ap-south-1:000000000000:notification.events"]
+      interval: 5s
+      timeout: 5s
+      retries: 24
+      start_period: 15s
+
+  # ── Floci web console — browse SNS/SQS at http://localhost:4501 ────────────
+  floci-ui:
+    image: floci/floci-ui:0.9.0
+    ports:
+      # 4501 avoids collisions: iam-org-membership uses 4500,
+      # commercial-entailment uses 4502.
+      - "4501:4500"
+    environment:
+      AWS_REGION: ap-south-1
+      AWS_ACCESS_KEY_ID: test
+      AWS_SECRET_ACCESS_KEY: test
+      FLOCI_ENDPOINT: http://floci:4566
+      AWS_ENDPOINT_URL: http://floci:4566
+      PORT: "4500"
+    depends_on:
+      floci:
+        condition: service_healthy
+
+  # ═══════════════════════════════════════════════════════════════════════════
+  # iam-audit-log — AL-5 direct-write endpoint
+  # notification-api calls POST /api/v1/internal/audit-entries on port 8088.
+  # ═══════════════════════════════════════════════════════════════════════════
+  iam-audit-log:
+    image: ghcr.io/bcbp-solutions-fzc-llc/iam-audit-log:main
+    platform: linux/amd64
+    container_name: notif-dep-audit-log
+    ports:
+      - "8081:8088"   # host 8081 → container 8088
+    environment:
+      APP_ENV: dev
+      SERVICE_NAME: iam-audit-log
+      OBSERVABILITY_DOMAIN: iam
+      APP_PORT: "8088"
+      METRICS_PORT: "9091"
+      # audit_app / audit_migrator roles are created by migration 000003_roles.up.sql
+      # when RUN_MIGRATIONS=true with the postgres superuser. Use superuser for both
+      # so the migrator has CREATEROLE to provision audit_app (mirrors entitlement setup).
+      DATABASE_URL: postgres://postgres:devpassword@postgres:5432/audit_log?sslmode=disable
+      MIGRATION_DATABASE_URL: postgres://postgres:devpassword@postgres:5432/audit_log?sslmode=disable
+      AWS_REGION: ap-south-1
+      AWS_ACCESS_KEY_ID: test
+      AWS_SECRET_ACCESS_KEY: test
+      AWS_ENDPOINT_URL: http://floci:4566
+      RUN_MIGRATIONS: "true"
+      LOG_LEVEL: info
+    depends_on:
+      postgres:
+        condition: service_healthy
+      floci:
+        condition: service_healthy
+    # Distroless image — no curl/wget/shell inside the container.
+    # Health is confirmed externally: curl http://localhost:8081/healthz → {"status":"ok"}
+    healthcheck:
+      disable: true
+
+  # ═══════════════════════════════════════════════════════════════════════════
+  # iam-user-profile — notification-context endpoint
+  # notification-api calls POST /api/v1/internal/users:notification-context.
+  # ═══════════════════════════════════════════════════════════════════════════
+  iam-user-profile:
+    image: ghcr.io/bcbp-solutions-fzc-llc/iam-user-profile:main
+    platform: linux/amd64
+    container_name: notif-dep-user-profile
+    ports:
+      - "8082:8080"   # host 8082 → container 8080
+    environment:
+      APP_ENV: dev
+      APP_NAME: iam-user-profile
+      OBSERVABILITY_DOMAIN: iam
+      APP_PORT: "8080"
+      METRICS_PORT: "9092"
+      # DB name is "user_profile" (not iam_user_profile).
+      # Roles user_profile_app / user_profile_migrator are created by init-dep-dbs.sh.
+      # App pool must connect as user_profile_app (NOBYPASSRLS) — checkPoolRoles
+      # panics if the pool role can bypass RLS (D-7, LLD §4.1).
+      DATABASE_URL: postgres://user_profile_app:devpassword@postgres:5432/user_profile?sslmode=disable
+      MIGRATION_DATABASE_URL: postgres://user_profile_migrator:devpassword@postgres:5432/user_profile?sslmode=disable
+      VALKEY_URL: redis:6379
+      AWS_REGION: ap-south-1
+      AWS_ACCESS_KEY_ID: test
+      AWS_SECRET_ACCESS_KEY: test
+      AWS_ENDPOINT_URL: http://floci:4566
+      S3_BUCKET: iam-user-profile-signatures
+      S3_PRESIGN_EXPIRY_SECONDS: "300"
+      RUN_MIGRATIONS: "true"
+      LOG_LEVEL: info
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      floci:
+        condition: service_healthy
+    # Distroless image — no curl/wget/shell inside the container.
+    # Health is confirmed externally: curl http://localhost:8082/healthz → {"status":"ok"}
+    healthcheck:
+      disable: true
+
+  # ═══════════════════════════════════════════════════════════════════════════
+  # OPTION A — Mock profile  (COMPOSE_PROFILES=mock in .env)
+  #
+  # WireMock stubs Slack OAuth endpoints and Teams JWKS — no real accounts needed.
+  # Stub files: ./wiremock/mappings/
+  # Usage: docker compose --profile mock up  OR  set COMPOSE_PROFILES=mock in .env
+  # ═══════════════════════════════════════════════════════════════════════════
+  wiremock:
+    image: wiremock/wiremock:latest
+    profiles: ["mock"]
+    ports:
+      - "3001:8080"
+      - "3002:8443"
+    volumes:
+      - ./wiremock/mappings:/home/wiremock/mappings:ro
+      - ./wiremock/__files:/home/wiremock/__files:ro
+    command: --global-response-templating --verbose
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://localhost:8080/__admin/health || exit 1"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+      start_period: 5s
+
+  # ═══════════════════════════════════════════════════════════════════════════
+  # OPTION B — ngrok profile  (COMPOSE_PROFILES=ngrok in .env)
+  #
+  # Tunnels localhost:8080 to a public HTTPS URL for real Slack/Teams webhooks.
+  # Requires NGROK_AUTHTOKEN in .env — get from https://dashboard.ngrok.com
+  # After startup check tunnel URL at http://localhost:4040 then set it in
+  # Slack (Events + Redirect URLs) and Azure Bot (Messaging Endpoint).
+  # ═══════════════════════════════════════════════════════════════════════════
+  ngrok:
+    image: ngrok/ngrok:latest
+    profiles: ["ngrok"]
+    ports:
+      - "4040:4040"
+    environment:
+      NGROK_AUTHTOKEN: "${NGROK_AUTHTOKEN}"
+    command: http app:8080 --log=stdout
+    depends_on:
+      - app
+
+# ═══════════════════════════════════════════════════════════════════════════
+secrets:
+  go_private_token:
+    # Reads GO_PRIVATE_TOKEN from the environment (or .env file).
+    # Set via: export GO_PRIVATE_TOKEN=$(gh auth token)
+    # or add GO_PRIVATE_TOKEN=<token> to .env
+    environment: "GO_PRIVATE_TOKEN"
+
+volumes:
+  postgres_data:
+  floci_data:

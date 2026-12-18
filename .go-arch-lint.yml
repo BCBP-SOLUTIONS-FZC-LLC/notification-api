@@ -1,0 +1,167 @@
+version: 3
+workdir: .
+
+allow:
+  depOnAnyVendor: true
+  # Deep-scan follows method calls through the composition root and flags every
+  # DI wire (e.g. cmd passing an outbound adapter to a service constructor) as
+  # a cross-layer dependency. That's how Clean Architecture is supposed to work
+  # in cmd/server/wiring.go — keep import-level checks only.
+  deepScan: false
+
+# Tests, dev scripts, and deploy manifests are not part of the runtime
+# architecture. Excluding them keeps the linter focused on production code.
+exclude:
+  - test
+  - scripts
+  - deploy
+
+excludeFiles:
+  - '.*_test\.go$'
+
+components:
+  domain:
+    in: internal/core/domain
+
+  port:
+    in: internal/core/port
+
+  service:
+    in: internal/core/service
+
+  # Embedded AsyncAPI spec asset (api/asyncapi.yaml, api/embed.go).
+  apispec:
+    in: api
+
+  # Cross-cutting Prometheus counters/histograms. Imported by both inbound
+  # handlers and outbound adapters.
+  observability:
+    in: internal/adapter/outbound/metrics
+
+  # Zap logger adapter — imported by services and inbound adapters for
+  # per-request logging. Treated as a cross-cutting concern like observability.
+  logadapter:
+    in: internal/adapter/outbound/logger
+
+  # HTTP middleware: TenantID/UserID context extractors and role guards.
+  # Handlers import this package to read GUC-bridged identity fields.
+  adapters_middleware:
+    in: internal/adapter/inbound/http/middleware
+
+  # HTTP handlers — 13 Gin handler structs (U-*/T-*/O-*/CB-*/I-*/A-*).
+  # Import middleware for TenantID/UserID extractors; TeamsCallbackHandler
+  # additionally holds a *botframework.Validator.
+  adapters_handler:
+    in: internal/adapter/inbound/http/handler
+
+  # HTTP router — single Register() function that wires all 32 routes.
+  # Imports handler types, middleware guards, and the embedded AsyncAPI spec.
+  adapters_router:
+    in: internal/adapter/inbound/http/router
+
+  # Bot Framework adapter (Slack HMAC + Teams JWT validators).
+  botframework:
+    in: internal/adapter/inbound/botframework
+
+  # Outbound adapters: postgres repo, Valkey, OpenBao, Audit Log, User Profile, SES.
+  adapters_outbound:
+    in:
+      - internal/adapter/outbound/postgres
+      - internal/adapter/outbound/valkey
+      - internal/adapter/outbound/openbao
+      - internal/adapter/outbound/auditlog
+      - internal/adapter/outbound/userprofile
+      - internal/adapter/outbound/ses
+
+  # Generated Swagger docs (make swag). Only the composition root imports this.
+  swaggerdocs:
+    in: docs/swagger
+
+  # Composition root — all files live under cmd/server/.
+  cmd:
+    in: cmd/server
+
+deps:
+  domain:
+    anyVendorDeps: true
+
+  port:
+    mayDependOn:
+      - domain
+
+  service:
+    mayDependOn:
+      - domain
+      - port
+      - observability
+      # logadapter is a cross-cutting concern (same as observability): services
+      # use logger.FromContext(ctx) for best-effort warning logs on non-critical
+      # paths (Slack/Teams revocation, OpenBao cleanup). Intentional exception.
+      - logadapter
+
+  apispec:
+    anyVendorDeps: true
+
+  observability:
+    mayDependOn:
+      - port
+
+  logadapter:
+    anyVendorDeps: true
+
+  adapters_middleware:
+    mayDependOn:
+      - port
+      - domain
+
+  adapters_handler:
+    mayDependOn:
+      - service
+      - port
+      - domain
+      - observability
+      - logadapter
+      - adapters_middleware
+      - botframework
+      - adapters_outbound
+
+  adapters_router:
+    mayDependOn:
+      - adapters_handler
+      - adapters_middleware
+      - service
+      - port
+      - domain
+      - observability
+      - logadapter
+      - apispec
+      - botframework
+
+  botframework:
+    mayDependOn:
+      - port
+      - domain
+
+  adapters_outbound:
+    mayDependOn:
+      - port
+      - domain
+      - logadapter
+
+  swaggerdocs:
+    anyVendorDeps: true
+
+  cmd:
+    mayDependOn:
+      - adapters_handler
+      - adapters_middleware
+      - adapters_router
+      - botframework
+      - adapters_outbound
+      - service
+      - port
+      - domain
+      - observability
+      - logadapter
+      - apispec
+      - swaggerdocs

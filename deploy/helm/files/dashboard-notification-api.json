@@ -1,0 +1,86 @@
+{
+  "title": "Notification API",
+  "uid": "notification-api",
+  "schemaVersion": 38,
+  "version": 1,
+  "refresh": "30s",
+  "time": { "from": "now-1h", "to": "now" },
+  "panels": [
+    {
+      "id": 1,
+      "title": "HTTP request rate",
+      "type": "timeseries",
+      "gridPos": { "x": 0, "y": 0, "w": 12, "h": 8 },
+      "targets": [
+        {
+          "expr": "sum(rate(platform_http_requests_total{service=\"notification-api\"}[5m])) by (method, path, status)",
+          "legendFormat": "{{method}} {{path}} {{status}}"
+        }
+      ]
+    },
+    {
+      "id": 2,
+      "title": "HTTP 5xx error rate",
+      "type": "timeseries",
+      "gridPos": { "x": 12, "y": 0, "w": 12, "h": 8 },
+      "targets": [
+        {
+          "expr": "job:notification_api_error_ratio5m",
+          "legendFormat": "error ratio"
+        }
+      ]
+    },
+    {
+      "id": 3,
+      "title": "HTTP latency p99",
+      "type": "timeseries",
+      "gridPos": { "x": 0, "y": 8, "w": 12, "h": 8 },
+      "targets": [
+        {
+          "expr": "job:notification_api_latency_p99_5m",
+          "legendFormat": "p99"
+        }
+      ]
+    },
+    {
+      "id": 4,
+      "title": "Valkey unread-count cache hit rate (U-3)",
+      "type": "timeseries",
+      "gridPos": { "x": 12, "y": 8, "w": 12, "h": 8 },
+      "targets": [
+        {
+          "expr": "job:notification_api_cache_hit_rate5m",
+          "legendFormat": "hit rate"
+        }
+      ]
+    },
+    {
+      "id": 5,
+      "title": "Integration installs (Slack / Teams)",
+      "type": "timeseries",
+      "gridPos": { "x": 0, "y": 16, "w": 12, "h": 8 },
+      "targets": [
+        {
+          "expr": "sum(rate(notification_api_slack_install_total{service=\"notification-api\"}[5m])) by (outcome)",
+          "legendFormat": "slack {{outcome}}"
+        },
+        {
+          "expr": "sum(rate(notification_api_teams_install_total{service=\"notification-api\"}[5m])) by (outcome)",
+          "legendFormat": "teams {{outcome}}"
+        }
+      ]
+    },
+    {
+      "id": 6,
+      "title": "Provider callbacks (Slack CB-1 / Teams CB-2)",
+      "type": "timeseries",
+      "gridPos": { "x": 12, "y": 16, "w": 12, "h": 8 },
+      "targets": [
+        {
+          "expr": "sum(rate(notification_api_callback_total{service=\"notification-api\"}[5m])) by (provider, outcome)",
+          "legendFormat": "{{provider}} {{outcome}}"
+        }
+      ]
+    }
+  ]
+}

@@ -2098,12 +2098,7 @@ const docTemplate = `{
         },
         "/internal/v1/notifications/system": {
             "post": {
-                "security": [
-                    {
-                        "UserID": []
-                    }
-                ],
-                "description": "Sends a system-triggered notification to one or more recipients within a tenant. The type_code must be a registered system-send type in the catalog. Admission is controlled by Istio AuthorizationPolicy (notification-jobs service account only) — no JWT check is performed by this handler. Requires x-user-id header identifying the calling service.",
+                "description": "Sends a system-triggered notification to one or more recipients within a tenant. The type_code must be a registered system-send type in the catalog.\n\n**Auth:** mesh-only. Primary gate is Istio AuthorizationPolicy (notification-jobs SA). Defence-in-depth: RequireInternalCaller verifies the SPIFFE principal in X-Forwarded-Client-Cert (injected by the Istio sidecar on mTLS connections). The XFCC check is bypassed when NOTIFICATION_JOBS_PRINCIPAL is unset (local dev).",
                 "consumes": [
                     "application/json"
                 ],
@@ -2115,6 +2110,12 @@ const docTemplate = `{
                 ],
                 "summary": "Send a system notification",
                 "parameters": [
+                    {
+                        "type": "string",
+                        "description": "mTLS SPIFFE principal injected by Istio sidecar (e.g. URI=spiffe://cluster.local/ns/jobs/sa/notification-jobs). Omit in local dev — check is skipped when NOTIFICATION_JOBS_PRINCIPAL env var is empty.",
+                        "name": "X-Forwarded-Client-Cert",
+                        "in": "header"
+                    },
                     {
                         "description": "request body",
                         "name": "body",
@@ -2135,6 +2136,15 @@ const docTemplate = `{
                     },
                     "400": {
                         "description": "Bad Request",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": {
+                                "type": "string"
+                            }
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden",
                         "schema": {
                             "type": "object",
                             "additionalProperties": {
@@ -2213,10 +2223,10 @@ const docTemplate = `{
 var SwaggerInfo = &swag.Spec{
 	Version:          "1.0",
 	Host:             "localhost:8080",
-	BasePath:         "/api/v1",
+	BasePath:         "/",
 	Schemes:          []string{},
 	Title:            "Notification API",
-	Description:      "In-app notification inbox, push device registration, Slack/Teams integration, provider callbacks, and operator management (LLD §5).\n\n**Tenant isolation.** Every resource is scoped by `x-tenant-id`; cross-tenant reads are blocked by row-level security (`app.tenant_id` GUC, RLS-1). The unread-count badge (U-3) uses a Valkey cache with Postgres fallback.\n\n**Route prefixes.**  `/api/v1/*` — authenticated tenant users (JWT via gateway).  `/api/v1/internal/*` — in-mesh services only (Istio AuthorizationPolicy, `notification-jobs` SA).  `/api/v1/operator/*` — platform operators (`platform_operator` role).  `/hooks/*` — provider callbacks (Slack HMAC-SHA256 / Teams Bot Framework JWT, no gateway auth).",
+	Description:      "In-app notification inbox, push device registration, Slack/Teams integration, provider callbacks, and operator management (LLD §5).\n\n**Tenant isolation.** Every resource is scoped by `x-tenant-id`; cross-tenant reads are blocked by row-level security (`app.tenant_id` GUC, RLS-1). The unread-count badge (U-3) uses a Valkey cache with Postgres fallback.\n\n**Route prefixes.**  `/api/v1/*` — authenticated tenant users (JWT via Envoy gateway; trust headers injected).  `/internal/v1/*` — mesh-only (Istio AuthorizationPolicy + XFCC principal check, `notification-jobs` SA).  `/api/v1/operator/*` — platform operators (`platform_operator` role).  `/hooks/*` — provider callbacks (Slack HMAC-SHA256 / Teams Bot Framework JWT, no gateway auth).  `/integrations/*` — OAuth callbacks (state-HMAC token, outside jwt_authn filter).",
 	InfoInstanceName: "swagger",
 	SwaggerTemplate:  docTemplate,
 	LeftDelim:        "{{",

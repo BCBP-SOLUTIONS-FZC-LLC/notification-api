@@ -26,16 +26,18 @@ func NewSystemSendHandler(svc port.SystemSendService) *SystemSendHandler {
 // Send handles POST /internal/v1/notifications/system (I-1).
 //
 // @Summary      Send a system notification
-// @Description  Sends a system-triggered notification to one or more recipients within a tenant. The type_code must be a registered system-send type in the catalog. Admission is dual-layer: Istio AuthorizationPolicy (notification-jobs SA) + XFCC principal check (RequireInternalCaller).
+// @Description  Sends a system-triggered notification to one or more recipients within a tenant. The type_code must be a registered system-send type in the catalog.
+// @Description
+// @Description  **Auth:** mesh-only. Primary gate is Istio AuthorizationPolicy (notification-jobs SA). Defence-in-depth: RequireInternalCaller verifies the SPIFFE principal in X-Forwarded-Client-Cert (injected by the Istio sidecar on mTLS connections). The XFCC check is bypassed when NOTIFICATION_JOBS_PRINCIPAL is unset (local dev).
 // @Tags         internal
 // @Accept       json
 // @Produce      json
+// @Param        X-Forwarded-Client-Cert  header  string  false  "mTLS SPIFFE principal injected by Istio sidecar (e.g. URI=spiffe://cluster.local/ns/jobs/sa/notification-jobs). Omit in local dev — check is skipped when NOTIFICATION_JOBS_PRINCIPAL env var is empty."
 // @Param        body  body  object  true  "request body"
 // @Success      202  {object}  map[string]interface{}
 // @Failure      400  {object}  map[string]string
 // @Failure      403  {object}  map[string]string
 // @Failure      500  {object}  map[string]string
-// @Security     UserID
 // @Router       /internal/v1/notifications/system [post]
 func (h *SystemSendHandler) Send(c *gin.Context) {
 	var body struct {

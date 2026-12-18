@@ -26,7 +26,7 @@
 // @license.name   Proprietary
 //
 // @host      localhost:8080
-// @BasePath  /api/v1
+// @BasePath  /
 //
 // @securityDefinitions.apikey UserID
 // @in                         header

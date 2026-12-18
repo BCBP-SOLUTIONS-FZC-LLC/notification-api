@@ -1,4 +1,4 @@
-basePath: /api/v1
+basePath: /
 host: localhost:8080
 info:
   contact:
@@ -9,7 +9,7 @@ info:
 
     **Tenant isolation.** Every resource is scoped by `x-tenant-id`; cross-tenant reads are blocked by row-level security (`app.tenant_id` GUC, RLS-1). The unread-count badge (U-3) uses a Valkey cache with Postgres fallback.
 
-    **Route prefixes.**  `/api/v1/*` — authenticated tenant users (JWT via gateway).  `/api/v1/internal/*` — in-mesh services only (Istio AuthorizationPolicy, `notification-jobs` SA).  `/api/v1/operator/*` — platform operators (`platform_operator` role).  `/hooks/*` — provider callbacks (Slack HMAC-SHA256 / Teams Bot Framework JWT, no gateway auth).
+    **Route prefixes.**  `/api/v1/*` — authenticated tenant users (JWT via Envoy gateway; trust headers injected).  `/internal/v1/*` — mesh-only (Istio AuthorizationPolicy + XFCC principal check, `notification-jobs` SA).  `/api/v1/operator/*` — platform operators (`platform_operator` role).  `/hooks/*` — provider callbacks (Slack HMAC-SHA256 / Teams Bot Framework JWT, no gateway auth).  `/integrations/*` — OAuth callbacks (state-HMAC token, outside jwt_authn filter).
   license:
     name: Proprietary
   title: Notification API
@@ -1375,12 +1375,17 @@ paths:
     post:
       consumes:
       - application/json
-      description: Sends a system-triggered notification to one or more recipients
-        within a tenant. The type_code must be a registered system-send type in the
-        catalog. Admission is controlled by Istio AuthorizationPolicy (notification-jobs
-        service account only) — no JWT check is performed by this handler. Requires
-        x-user-id header identifying the calling service.
+      description: |-
+        Sends a system-triggered notification to one or more recipients within a tenant. The type_code must be a registered system-send type in the catalog.
+
+        **Auth:** mesh-only. Primary gate is Istio AuthorizationPolicy (notification-jobs SA). Defence-in-depth: RequireInternalCaller verifies the SPIFFE principal in X-Forwarded-Client-Cert (injected by the Istio sidecar on mTLS connections). The XFCC check is bypassed when NOTIFICATION_JOBS_PRINCIPAL is unset (local dev).
       parameters:
+      - description: mTLS SPIFFE principal injected by Istio sidecar (e.g. URI=spiffe://cluster.local/ns/jobs/sa/notification-jobs).
+          Omit in local dev — check is skipped when NOTIFICATION_JOBS_PRINCIPAL env
+          var is empty.
+        in: header
+        name: X-Forwarded-Client-Cert
+        type: string
       - description: request body
         in: body
         name: body
@@ -1401,14 +1406,18 @@ paths:
             additionalProperties:
               type: string
             type: object
+        "403":
+          description: Forbidden
+          schema:
+            additionalProperties:
+              type: string
+            type: object
         "500":
           description: Internal Server Error
           schema:
             additionalProperties:
               type: string
             type: object
-      security:
-      - UserID: []
       summary: Send a system notification
       tags:
       - internal

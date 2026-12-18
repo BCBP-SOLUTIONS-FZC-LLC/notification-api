@@ -162,6 +162,10 @@ func run() int {
 	svcs := buildServices(cfg, pool, rdb, unreadStore, ad)
 	h := buildHandlers(svcs, ad, pool)
 
+	if cfg.NotificationJobsPrincipal == "" {
+		log.Warn("NOTIFICATION_JOBS_PRINCIPAL is unset — XFCC principal check on /internal/v1/* is DISABLED (acceptable in local dev, misconfiguration in mesh environments)", nil)
+	}
+
 	lc := newLifecycle()
 	r := gin.New()
 	routes.Register(r, h, routes.Config{
